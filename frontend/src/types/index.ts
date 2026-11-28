@@ -148,20 +148,69 @@ export interface MandiPrice {
 export interface PriceForecastPoint {
   day_offset: number;
   date_label: string;
+  full_date?: string;
   predicted_price: number;
   confidence_low: number;
   confidence_high: number;
+  is_historical?: boolean;
+}
+
+export interface PreviousPriceEntry {
+  label: string;
+  date: string;
+  price: number;
+  change_percent_vs_today: number;
+}
+
+export interface MarketLocationForecast {
+  market_name: string;
+  district: string;
+  state: string;
+  current_price: number;
+  forecast_7d: number;
+  forecast_15d: number;
+  change_percent_15d: number;
+  direction: 'increase' | 'decrease' | 'stable';
+}
+
+export interface CropForecastSummary {
+  commodity: string;
+  variety: string;
+  category?: string;
+  current_price: number;
+  yesterday_price: number;
+  last_week_price: number;
+  forecast_15d: number;
+  change_percent_15d: number;
+  direction: 'increase' | 'decrease' | 'stable';
+  primary_market: string;
+  district: string;
+  state: string;
+  location_label: string;
 }
 
 export interface PriceForecast {
   commodity: string;
   variety: string;
   region: string;
+  primary_market?: string;
+  district?: string;
+  state?: string;
+  location_label?: string;
+  market_forecasts?: MarketLocationForecast[];
   current_price: number;
+  yesterday_price?: number;
+  last_week_price?: number;
+  last_month_price?: number;
+  previous_prices?: PreviousPriceEntry[];
   forecast_7d: number;
   forecast_15d: number;
   forecast_30d: number;
   forecast_60d: number;
+  change_percent_7d?: number;
+  change_percent_15d?: number;
+  change_percent_30d?: number;
+  direction?: 'increase' | 'decrease' | 'stable';
   confidence_score: number;
   peak_window: string;
   expected_trend: 'bullish' | 'bearish' | 'stable';
@@ -169,6 +218,9 @@ export interface PriceForecast {
   farmer_advisory: string;
   buyer_advisory: string;
   trend_points: PriceForecastPoint[];
+  data_source?: string;
+  last_updated?: string;
+  is_live?: boolean;
 }
 
 export interface PriceChatMessage {

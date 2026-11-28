@@ -777,6 +777,7 @@ import {
   MANDI_PRICES_DATA,
   PRICE_FORECASTS_DATA,
   getCommodityForecast,
+  getAllCropForecasts,
   generateMarketAdvisorResponse,
 } from './priceData';
 
@@ -807,12 +808,25 @@ export const pricesApi = {
     }
   },
 
-  getForecast: async (commodity: string) => {
+  getForecast: async (commodity: string, location?: string, state?: string) => {
     try {
-      const res = await api.get(`/api/prices/forecast?commodity=${encodeURIComponent(commodity)}`);
+      const params: Record<string, string> = { commodity };
+      if (location) params.location = location;
+      if (state && state !== 'all') params.state = state;
+      const res = await api.get('/api/prices/forecast', { params });
       return res.data;
     } catch {
-      return getCommodityForecast(commodity);
+      return getCommodityForecast(commodity, location, state);
+    }
+  },
+
+  getAllForecasts: async (state?: string) => {
+    try {
+      const params = state && state !== 'all' ? { state } : undefined;
+      const res = await api.get('/api/prices/all-forecasts', { params });
+      return res.data;
+    } catch {
+      return getAllCropForecasts(state);
     }
   },
 

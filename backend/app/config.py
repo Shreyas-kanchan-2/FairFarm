@@ -32,6 +32,12 @@ class Settings(BaseSettings):
         description="Default ElevenLabs Voice ID (Rachel)",
     )
 
+    # Real-Time Agricultural Market Data (data.gov.in Agmarknet API)
+    DATA_GOV_IN_API_KEY: Optional[str] = Field(
+        default=None,
+        description="Optional data.gov.in API key for live Agmarknet mandi prices",
+    )
+
     # Application & CORS
     BACKEND_PORT: int = Field(default=8000, description="Port for backend server")
     CORS_ORIGINS: str = Field(
