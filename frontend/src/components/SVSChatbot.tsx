@@ -92,9 +92,11 @@ interface TabMessages {
 
 // ─── Suggested Questions ─────────────────────────────────────────────────────
 const FARMER_CURRENT_SUGGESTIONS = [
-  'Which mandi has the best tomato price?',
-  'What is the current onion rate in Pune?',
-  'Compare wheat prices across markets',
+  'What is the price of tomato today?',
+  'Tell me the current prices of tomato, onion and potato',
+  'What is the current tomato price in Karnataka?',
+  'Show me all available crop prices',
+  'Which mandi has the best price for wheat?',
 ];
 
 const BUYER_CURRENT_SUGGESTIONS = [
@@ -119,7 +121,7 @@ const BUYER_FORECAST_SUGGESTIONS = [
 const FARMER_CURRENT_WELCOME: PriceChatMessage = {
   id: 'welcome-farmer-current',
   sender: 'assistant',
-  text: 'Namaste! 🌾 I\'m SVS — your Smart Value Assistant. Ask me about current mandi prices, best markets to sell your produce, or how FairFarm direct rates compare with APMC commissions.',
+  text: 'Namaste! 🌾 I\'m SVS — your Smart Value Assistant. Ask me about current e-NAM market prices for any crop, compare prices across multiple crops, or find the highest modal rate mandi to maximize your profit.',
   timestamp: 'Just now',
 };
 
@@ -263,11 +265,12 @@ export const SVSChatbot: React.FC = () => {
   // Load quick price snapshot on open — deduplicated by commodity
   useEffect(() => {
     if (isOpen && snapshots.length === 0) {
-      pricesApi.getMandiPrices().then((data) => {
-        if (Array.isArray(data)) {
+      pricesApi.getMandiPrices({ page_size: 100 }).then((res) => {
+        const data = res?.records || (Array.isArray(res) ? res : []);
+        if (Array.isArray(data) && data.length > 0) {
           // Deduplicate: keep one entry per commodity (highest modal price)
           const seen = new Map<string, { commodity: string; price: number; trend: string; change: number }>();
-          (data as any[]).forEach((d) => {
+          data.forEach((d) => {
             const existing = seen.get(d.commodity);
             if (!existing || d.modal_price > existing.price) {
               seen.set(d.commodity, {

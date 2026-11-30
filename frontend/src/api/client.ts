@@ -781,10 +781,54 @@ import {
   generateMarketAdvisorResponse,
 } from './priceData';
 
+export interface MandiApiResponse {
+  records: MandiPrice[];
+  total_records: number;
+  total_pages: number;
+  current_page: number;
+  page_size: number;
+  markets_covered: number;
+  commodities_covered: number;
+  last_sync_time: string | null;
+  source: string;
+  is_live: boolean;
+}
+
 export const pricesApi = {
-  getMandiPrices: async (params?: { commodity?: string; state?: string; search?: string }) => {
+  getMandiPrices: async (params?: {
+    commodity?: string;
+    state?: string;
+    district?: string;
+    market?: string;
+    category?: string;
+    search?: string;
+    min_price?: number;
+    max_price?: number;
+    sort_by?: string;
+    sort_order?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<MandiApiResponse> => {
     try {
       const res = await api.get('/api/prices/current', { params });
+      if (res.data && res.data.records) {
+        return res.data;
+      }
+      // If legacy array format was returned
+      if (Array.isArray(res.data)) {
+        return {
+          records: res.data,
+          total_records: res.data.length,
+          total_pages: 1,
+          current_page: 1,
+          page_size: res.data.length,
+          markets_covered: new Set(res.data.map((r: any) => r.market_name)).size,
+          commodities_covered: new Set(res.data.map((r: any) => r.commodity)).size,
+          last_sync_time: new Date().toLocaleTimeString(),
+          source: 'eNAM',
+          is_live: false,
+        };
+      }
       return res.data;
     } catch {
       let data = [...MANDI_PRICES_DATA];
@@ -793,6 +837,9 @@ export const pricesApi = {
       }
       if (params?.state && params.state !== 'all') {
         data = data.filter((m) => m.state.toLowerCase() === params.state!.toLowerCase());
+      }
+      if (params?.category && params.category !== 'all') {
+        data = data.filter((m) => m.category.toLowerCase() === params.category!.toLowerCase());
       }
       if (params?.search) {
         const q = params.search.toLowerCase();
@@ -804,7 +851,44 @@ export const pricesApi = {
             m.state.toLowerCase().includes(q)
         );
       }
-      return data;
+      return {
+        records: data,
+        total_records: data.length,
+        total_pages: 1,
+        current_page: 1,
+        page_size: data.length,
+        markets_covered: new Set(data.map((m) => m.market_name)).size,
+        commodities_covered: new Set(data.map((m) => m.commodity)).size,
+        last_sync_time: 'Cached Benchmark',
+        source: 'eNAM Benchmark',
+        is_live: false,
+      };
+    }
+  },
+
+  getPricesMetadata: async () => {
+    try {
+      const res = await api.get('/api/prices/metadata');
+      return res.data;
+    } catch {
+      return {
+        total_records: MANDI_PRICES_DATA.length,
+        total_commodities: new Set(MANDI_PRICES_DATA.map((m) => m.commodity)).size,
+        total_markets: new Set(MANDI_PRICES_DATA.map((m) => m.market_name)).size,
+        all_commodities: Array.from(new Set(MANDI_PRICES_DATA.map((m) => m.commodity))).sort(),
+        all_states: Array.from(new Set(MANDI_PRICES_DATA.map((m) => m.state))).sort(),
+        last_sync_time: 'Cached',
+        source: 'eNAM Benchmark',
+      };
+    }
+  },
+
+  syncEnam: async () => {
+    try {
+      const res = await api.post('/api/prices/sync?max_pages=5');
+      return res.data;
+    } catch {
+      return { status: 'fallback' };
     }
   },
 
