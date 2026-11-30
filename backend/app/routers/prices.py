@@ -31,6 +31,23 @@ AGMARKNET_TTL_SECONDS = 900  # 15 minutes
 WEATHER_TTL_SECONDS = 1800  # 30 minutes
 
 
+@router.get("/mandi", summary="Direct e-NAM / data.gov.in mandi lookup")
+def get_mandi_prices(
+    state: str | None = Query(default=None, example="Karnataka"),
+    district: str | None = Query(default=None, example="Bengaluru"),
+    commodity: str | None = Query(default=None, example="Tomato"),
+    limit: int = Query(default=50, ge=1, le=500),
+):
+    """Retrieve raw mandi prices directly from data.gov.in / e-NAM service."""
+    records = fetch_mandi_prices(
+        state=state,
+        district=district,
+        commodity=commodity,
+        limit=limit,
+    )
+    return {"count": len(records), "records": records}
+
+
 COMMODITY_PROFILES: Dict[str, Dict[str, Any]] = {
     "Tomato": {
         "variety": "Hybrid Tomato (Vaishnavi / Kolar)",
@@ -218,8 +235,8 @@ class ChatRequest(BaseModel):
 
 
 async def _fetch_live_agmarknet(commodity: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Fetch live daily mandi prices from data.gov.in Agmarknet if API key is set."""
-    api_key = settings.DATA_GOV_IN_API_KEY
+    """Fetch live daily mandi prices from data.gov.in Agmarknet / e-NAM if API key is set."""
+    api_key = settings.mandi_api_key
     if not api_key or api_key in ("", "your-data-gov-in-api-key"):
         return []
 
@@ -770,42 +787,105 @@ async def get_all_crop_forecasts(
 async def ask_price_chatbot(payload: ChatRequest):
     """Interactive AI Advisor answering mandi rate and live forecast questions."""
     q = payload.query.lower()
-    crop = payload.context.get("commodity", "Tomato") if payload.context else "Tomato"
-    fc = await build_realtime_forecast(crop)
-    dir_word = "INCREASE" if fc["direction"] == "increase" else "DECREASE" if fc["direction"] == "decrease" else "stay STABLE"
+    ctx = payload.context or {}
+    role = str(ctx.get("role", "farmer")).lower()
+    mode = str(payload.mode or ctx.get("mode") or "current").lower()
 
-    if any(w in q for w in ("sell", "harvest", "timing", "wait", "hold")):
-        response = (
-            f"For {crop}, today's rate is ₹{fc['current_price']}/kg (up/down from ₹{fc['last_week_price']}/kg last week). "
-            f"Our forecast shows prices will {dir_word} to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%) in 15 days. "
-            f"{fc['farmer_advisory']}"
-        )
-    elif any(w in q for w in ("previous", "history", "past", "yesterday", "last week")):
-        response = (
-            f"Previous prices for {crop}: 30 days ago ₹{fc['last_month_price']}/kg, "
-            f"1 week ago ₹{fc['last_week_price']}/kg, yesterday ₹{fc['yesterday_price']}/kg, "
-            f"and today ₹{fc['current_price']}/kg."
-        )
-    elif any(w in q for w in ("mandi", "where", "highest")):
-        matching = [m for m in MANDI_DATA if crop.lower() in m["commodity"].lower()]
-        if matching:
-            top = max(matching, key=lambda x: x["modal_price"])
+    # Detect crop from query or context
+    detected_crop = None
+    commodity_keywords = {
+        "tomato": "Tomato", "onion": "Onion", "potato": "Potato",
+        "wheat": "Wheat", "rice": "Basmati Rice", "basmati": "Basmati Rice",
+        "chilli": "Green Chilli", "chili": "Green Chilli", "soybean": "Soybean",
+        "soy": "Soybean", "ginger": "Ginger",
+    }
+    for kw, c_name in commodity_keywords.items():
+        if kw in q:
+            detected_crop = c_name
+            break
+
+    crop = detected_crop or ctx.get("commodity", "Tomato")
+
+    is_forecast_query = (
+        mode == "forecast"
+        or any(w in q for w in ("forecast", "future", "predict", "next month", "next week",
+                               "tomorrow", "will price", "going to", "expect", "increase",
+                               "decrease", "15 day", "30 day", "60 day", "7 day", "sell now or wait",
+                               "harvest", "timing", "previous", "history", "past", "yesterday", "last week"))
+    )
+
+    # If asking for forecast/prediction/history:
+    if is_forecast_query:
+        fc = await build_realtime_forecast(crop)
+        dir_word = "INCREASE" if fc["direction"] == "increase" else "DECREASE" if fc["direction"] == "decrease" else "stay STABLE"
+
+        if any(w in q for w in ("sell", "harvest", "timing", "wait", "hold")):
             response = (
-                f"Highest benchmark for {crop} is {top['market_name']} ({top['state']}) at ₹{top['modal_price']}/kg. "
-                "Selling directly on FairFarm bypasses the 6–8% mandi arhatiya commission."
+                f"For {crop}, today's rate is ₹{fc['current_price']}/kg (up/down from ₹{fc['last_week_price']}/kg last week). "
+                f"Our forecast shows prices will {dir_word} to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%) in 15 days. "
+                f"{fc['farmer_advisory']}"
+            )
+        elif any(w in q for w in ("previous", "history", "past", "yesterday", "last week")):
+            response = (
+                f"Previous prices for {crop}: 30 days ago ₹{fc['last_month_price']}/kg, "
+                f"1 week ago ₹{fc['last_week_price']}/kg, yesterday ₹{fc['yesterday_price']}/kg, "
+                f"and today ₹{fc['current_price']}/kg."
+            )
+        elif any(w in q for w in ("increase", "decrease", "will price", "future", "forecast", "outlook", "trend")):
+            response = (
+                f"📈 **{crop} Price Outlook:**\n"
+                f"Current benchmark is ₹{fc['current_price']}/kg. Prices are projected to **{dir_word}** to "
+                f"₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%) over the next 15 days.\n\n"
+                f"Key driver: {fc['seasonal_drivers'][0] if fc['seasonal_drivers'] else 'Seasonal mandi arrival flows'}.\n\n"
+                f"🌾 {fc['farmer_advisory']}"
             )
         else:
-            response = f"Current benchmark for {crop} is ₹{fc['current_price']}/kg across {fc['region']}."
-    else:
-        response = (
-            f"Real-time {crop} update ({fc['data_source']}): Today ₹{fc['current_price']}/kg "
-            f"(was ₹{fc['yesterday_price']}/kg yesterday, ₹{fc['last_week_price']}/kg 1 week ago). "
-            f"15-day outlook: expected to {dir_word} to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%)."
-        )
+            response = (
+                f"Real-time {crop} update ({fc['data_source']}): Today ₹{fc['current_price']}/kg "
+                f"(was ₹{fc['yesterday_price']}/kg yesterday, ₹{fc['last_week_price']}/kg 1 week ago). "
+                f"15-day outlook: expected to {dir_word} to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%)."
+            )
+        return {
+            "response": response,
+            "commodity": crop,
+            "mode": "forecast",
+            "role": role,
+        }
+
+    # Otherwise treat as current live mandi price query:
+    matching = [m for m in MANDI_DATA if crop.lower() in m["commodity"].lower()]
+    if matching:
+        top = max(matching, key=lambda x: x["modal_price"])
+        quintal_rate = int(top["modal_price"] * 100)
+        if any(w in q for w in ("highest", "best", "where to sell", "top rate")):
+            response = (
+                f"🌾 Today's top mandi rate for {crop} is at **{top['market_name']}** ({top['state']}) "
+                f"at ₹{top['modal_price']}/kg (₹{quintal_rate:,}/quintal, range ₹{top['min_price']}–₹{top['max_price']}/kg).\n\n"
+                f"💡 Selling directly on FairFarm eliminates 6–8% APMC mandi commission and local deduction fees."
+            )
+        elif any(w in q for w in ("compare", "all mandis", "markets")):
+            mandi_lines = [f"• {m['market_name']} ({m['state']}): ₹{m['modal_price']}/kg (₹{int(m['modal_price']*100):,}/quintal)" for m in matching]
+            response = (
+                f"📊 **{crop} Live Mandi Comparison:**\n" + "\n".join(mandi_lines) +
+                f"\n\n💡 FairFarm connects you directly to verified buyers with zero middleman deductions."
+            )
+        else:
+            response = (
+                f"🌾 **{crop} Mandi Price Today:**\n"
+                f"Benchmark rate at {top['market_name']} ({top['state']}): **₹{top['modal_price']}/kg** "
+                f"(approx. ₹{quintal_rate:,}/quintal, min ₹{top['min_price']}/kg, max ₹{top['max_price']}/kg).\n\n"
+                f"💡 Direct farmgate listing on FairFarm lets you keep 100% of your earnings."
+            )
+        return {
+            "response": response,
+            "commodity": crop,
+            "mode": "current",
+            "role": role,
+        }
 
     return {
-        "response": response,
-        "commodity": commodity,
-        "mode": response_mode,
+        "response": f"Mandi rate information for {crop} is currently being updated. Please check the Mandi Price Board for latest arrivals.",
+        "commodity": crop,
+        "mode": "current",
         "role": role,
     }
