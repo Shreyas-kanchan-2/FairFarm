@@ -3,6 +3,7 @@ import { X, Minus, Send, TrendingUp, Sparkles, ChevronDown, RotateCcw } from 'lu
 import { useAuth } from '../context/AuthContext';
 import { pricesApi } from '../api/client';
 import { PriceChatMessage } from '../types';
+import { ChatFormattedMessage } from './ChatFormattedMessage';
 
 // ─── SVS Calligraphic Monogram SVG ──────────────────────────────────────────
 const SVSMonogram: React.FC<{ size?: number; color?: string }> = ({
@@ -151,13 +152,15 @@ const MiniPriceSnapshot: React.FC<{ commodity: string; price: number; trend: str
   commodity, price, trend, change,
 }) => {
   const trendColor =
-    trend === 'up' ? 'text-emerald-400' : trend === 'down' ? 'text-rose-400' : 'text-amber-400';
-  const trendArrow = trend === 'up' ? '↑' : trend === 'down' ? '↓' : '→';
+    trend === 'up' ? 'text-emerald-400' : trend === 'down' ? 'text-rose-400' : 'text-emerald-300';
+  const trendArrow = trend === 'up' ? '↑' : trend === 'down' ? '↓' : '•';
   return (
     <div className="flex items-center justify-between bg-forest-800/60 rounded-lg px-3 py-1.5 text-xs border border-forest-700/50">
-      <span className="text-cream-200 font-medium">{commodity}</span>
+      <span className="text-cream-200 font-medium truncate max-w-[140px]">{commodity}</span>
       <span className="font-bold text-white">₹{price}/kg</span>
-      <span className={`font-semibold ${trendColor}`}>{trendArrow} {change > 0 ? '+' : ''}{change}%</span>
+      <span className={`font-semibold text-[10px] ${trendColor}`}>
+        {change !== 0 ? `${trendArrow} ${change > 0 ? '+' : ''}${change}%` : 'e-NAM'}
+      </span>
     </div>
   );
 };
@@ -165,32 +168,17 @@ const MiniPriceSnapshot: React.FC<{ commodity: string; price: number; trend: str
 // ─── Message Bubble ───────────────────────────────────────────────────────────
 const MessageBubble: React.FC<{ msg: PriceChatMessage }> = ({ msg }) => {
   const isUser = msg.sender === 'user';
-  // Format markdown-style bold and line breaks
-  const formatText = (text: string) => {
-    return text.split('\n').map((line, i) => {
-      // Bold text: **text**
-      const parts = line.split(/\*\*(.*?)\*\*/g);
-      return (
-        <React.Fragment key={i}>
-          {parts.map((part, j) =>
-            j % 2 === 1 ? <strong key={j} className="font-bold">{part}</strong> : part
-          )}
-          {i < text.split('\n').length - 1 && <br />}
-        </React.Fragment>
-      );
-    });
-  };
 
   return (
     <div className={`flex flex-col gap-0.5 ${isUser ? 'items-end' : 'items-start'}`}>
       <div
-        className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm ${
+        className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm ${
           isUser
             ? 'bg-forest-600 text-white rounded-br-sm'
             : 'bg-white text-forest-950 border border-cream-200 rounded-bl-sm'
         }`}
       >
-        {formatText(msg.text)}
+        <ChatFormattedMessage text={msg.text} />
       </div>
       <span className="text-[10px] text-forest-400 px-1">{msg.timestamp}</span>
     </div>
@@ -317,21 +305,26 @@ export const SVSChatbot: React.FC = () => {
     setIsThinking(true);
 
     try {
-      // Detect commodity from text for context
-      const commodityHints: Record<string, string> = {
-        tomato: 'Tomato', onion: 'Onion', potato: 'Potato',
-        wheat: 'Wheat', rice: 'Basmati Rice', chilli: 'Green Chilli',
-        chili: 'Green Chilli', soybean: 'Soybean', ginger: 'Ginger',
-      };
-      const detectedCommodity = Object.entries(commodityHints).find(([k]) =>
-        text.toLowerCase().includes(k)
-      )?.[1] || 'Tomato';
-
-      const response = await pricesApi.askChatbot(text, {
-        commodity: detectedCommodity,
+      // Let backend central e-NAM service dynamically detect any of the 200+ crops,
+      // multi-crop queries, states, districts, mandis, or unavailable crops without
+      // forcing a default 'Tomato' context on current-price queries.
+      const contextPayload: Record<string, string> = {
         mode: activeTab,
         role: userRole,
-      } as any);
+      };
+      if (activeTab === 'forecast') {
+        const commodityHints: Record<string, string> = {
+          tomato: 'Tomato', onion: 'Onion', potato: 'Potato',
+          wheat: 'Wheat', rice: 'Basmati Rice', chilli: 'Green Chilli',
+          chili: 'Green Chilli', soybean: 'Soybean', ginger: 'Ginger',
+        };
+        const detected = Object.entries(commodityHints).find(([k]) =>
+          text.toLowerCase().includes(k)
+        )?.[1];
+        if (detected) contextPayload.commodity = detected;
+      }
+
+      const response = await pricesApi.askChatbot(text, contextPayload as any);
 
       const botMsg: PriceChatMessage = {
         id: `bot-${Date.now()}`,

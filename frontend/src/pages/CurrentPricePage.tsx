@@ -1,13 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  TrendingUp,
   Search,
   Filter,
   MapPin,
-  ArrowUpRight,
-  ArrowDownRight,
-  Minus,
   Sparkles,
   Bot,
   Send,
@@ -20,76 +16,103 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Database,
+  AlertTriangle,
+  LayoutGrid,
+  Table2,
 } from 'lucide-react';
-import { pricesApi, MandiApiResponse } from '../api/client';
+import { pricesApi, MandiApiResponse, MandiMetadataResponse } from '../api/client';
 import { MandiPrice, PriceChatMessage } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { useLanguage } from '../context/LanguageContext';
+import { ChatFormattedMessage } from '../components/ChatFormattedMessage';
 
 export const CurrentPricePage: React.FC = () => {
   const { role } = useAuth();
-  const { t } = useLanguage();
 
   const [prices, setPrices] = useState<MandiPrice[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedState, setSelectedState] = useState('all');
+  const [selectedDistrict, setSelectedDistrict] = useState('all');
+  const [selectedMarket, setSelectedMarket] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [sortBy, setSortBy] = useState('commodity');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize] = useState(24);
+  const [pageSize, setPageSize] = useState(24);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   // Metadata and stats
-  const [metadata, setMetadata] = useState<{
-    total_records: number;
-    total_commodities: number;
-    total_markets: number;
-    all_states: string[];
-    last_sync_time: string | null;
-    is_live: boolean;
-  }>({
+  const [metadata, setMetadata] = useState<MandiMetadataResponse>({
     total_records: 0,
     total_commodities: 0,
     total_markets: 0,
+    all_commodities: [],
     all_states: [],
+    all_districts: [],
+    all_markets: [],
+    all_categories: [],
     last_sync_time: null,
+    source_updated_date: null,
+    source: 'eNAM',
     is_live: false,
+    is_stale: false,
+    sync_error: null,
   });
 
   const [totalPages, setTotalPages] = useState(1);
   const [totalFilteredRecords, setTotalFilteredRecords] = useState(0);
+  const [filteredMarketsCount, setFilteredMarketsCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const lastSuccessfulPricesRef = useRef<MandiPrice[]>([]);
 
   // Chatbot state
   const [chatMessages, setChatMessages] = useState<PriceChatMessage[]>([
     {
       id: 'msg-welcome',
       sender: 'assistant',
-      text: 'Namaste! 🌾 I am your e-NAM AgriMarket Advisor. Ask me anything about live mandi prices across India, best selling markets, or compare multiple crops (e.g. "What is the price of tomato?", "Compare potato and onion", "Show me all crop prices").',
+      text: 'Namaste! 🌾 I am your e-NAM AgriMarket Advisor. Ask me about current mandi prices for any crop, filter by state or market, or compare multiple crops (e.g. *"What is the current price of tomato?"*, *"Tell me the current prices of tomato, onion and potato"*, *"Show me all available crop prices"*).',
       timestamp: 'Just now',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
   const [isBotThinking, setIsBotThinking] = useState(false);
 
-  // Fetch metadata on mount
+  // Fetch cascading metadata whenever state or district changes
   useEffect(() => {
-    pricesApi.getPricesMetadata().then((data) => {
-      if (data) {
-        setMetadata({
-          total_records: data.total_records || 0,
-          total_commodities: data.total_commodities || 0,
-          total_markets: data.total_markets || 0,
-          all_states: data.all_states || [],
-          last_sync_time: data.last_sync_time || null,
-          is_live: true,
-        });
-      }
-    }).catch(() => {});
-  }, []);
+    let cancelled = false;
+    pricesApi
+      .getPricesMetadata({
+        state: selectedState !== 'all' ? selectedState : undefined,
+        district: selectedDistrict !== 'all' ? selectedDistrict : undefined,
+      })
+      .then((data) => {
+        if (!cancelled && data) {
+          setMetadata(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedState, selectedDistrict]);
+
+  // Reset child location dropdowns when parent changes
+  const handleStateChange = (newState: string) => {
+    setSelectedState(newState);
+    setSelectedDistrict('all');
+    setSelectedMarket('all');
+    setCurrentPage(1);
+  };
+
+  const handleDistrictChange = (newDistrict: string) => {
+    setSelectedDistrict(newDistrict);
+    setSelectedMarket('all');
+    setCurrentPage(1);
+  };
 
   // Fetch prices on filter/page change
   useEffect(() => {
@@ -100,6 +123,8 @@ export const CurrentPricePage: React.FC = () => {
       try {
         const res: MandiApiResponse = await pricesApi.getMandiPrices({
           state: selectedState !== 'all' ? selectedState : undefined,
+          district: selectedDistrict !== 'all' ? selectedDistrict : undefined,
+          market: selectedMarket !== 'all' ? selectedMarket : undefined,
           category: selectedCategory !== 'all' ? selectedCategory : undefined,
           search: searchTerm.trim() || undefined,
           min_price: minPrice ? parseFloat(minPrice) : undefined,
@@ -110,17 +135,36 @@ export const CurrentPricePage: React.FC = () => {
           page_size: pageSize,
         });
 
-        if (!isCancelled && res) {
-          setPrices(res.records || []);
+        if (isCancelled || !res) return;
+
+        if (res.sync_error && (!res.records || res.records.length === 0)) {
+          // Temporary API failure: keep last successfully fetched data visible if we had any
+          setApiError(res.sync_error);
+          if (lastSuccessfulPricesRef.current.length > 0) {
+            setPrices(lastSuccessfulPricesRef.current);
+          } else {
+            setPrices([]);
+            setTotalPages(1);
+            setTotalFilteredRecords(0);
+          }
+        } else {
+          setApiError(res.sync_error || null);
+          const recs = res.records || [];
+          setPrices(recs);
+          if (recs.length > 0) {
+            lastSuccessfulPricesRef.current = recs;
+          }
           setTotalPages(res.total_pages || 1);
           setTotalFilteredRecords(res.total_records || 0);
-          if (res.last_sync_time) {
-            setMetadata((prev) => ({
-              ...prev,
-              last_sync_time: res.last_sync_time,
-              is_live: res.is_live,
-            }));
-          }
+          setFilteredMarketsCount(res.markets_covered || 0);
+          setMetadata((prev) => ({
+            ...prev,
+            last_sync_time: res.last_sync_time ?? prev.last_sync_time,
+            source_updated_date: res.source_updated_date ?? prev.source_updated_date,
+            is_live: res.is_live,
+            is_stale: res.is_stale,
+            sync_error: res.sync_error,
+          }));
         }
       } finally {
         if (!isCancelled) {
@@ -133,43 +177,85 @@ export const CurrentPricePage: React.FC = () => {
     return () => {
       isCancelled = true;
     };
-  }, [selectedState, selectedCategory, searchTerm, sortBy, sortOrder, minPrice, maxPrice, currentPage, pageSize]);
+  }, [
+    selectedState,
+    selectedDistrict,
+    selectedMarket,
+    selectedCategory,
+    searchTerm,
+    sortBy,
+    sortOrder,
+    minPrice,
+    maxPrice,
+    currentPage,
+    pageSize,
+  ]);
 
-  // Reset to page 1 on filter changes
+  // Reset to page 1 when non-page filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedState, selectedCategory, searchTerm, sortBy, sortOrder, minPrice, maxPrice]);
+  }, [selectedState, selectedDistrict, selectedMarket, selectedCategory, searchTerm, sortBy, sortOrder, minPrice, maxPrice, pageSize]);
 
   const handleManualSync = async () => {
     setIsSyncing(true);
+    setSyncNotice(null);
     try {
-      await pricesApi.syncEnam();
-      // Reload current query
-      const res = await pricesApi.getMandiPrices({
-        state: selectedState !== 'all' ? selectedState : undefined,
-        category: selectedCategory !== 'all' ? selectedCategory : undefined,
-        search: searchTerm.trim() || undefined,
-        page: currentPage,
-        page_size: pageSize,
-      });
-      if (res) {
-        setPrices(res.records || []);
+      const syncRes = await pricesApi.syncEnam();
+      if (syncRes?.message) {
+        setSyncNotice(syncRes.message);
+      } else if (syncRes?.status === 'success') {
+        setSyncNotice(`Synced ${syncRes.total_records?.toLocaleString('en-IN') || ''} e-NAM records successfully.`);
+      }
+
+      const [res, meta] = await Promise.all([
+        pricesApi.getMandiPrices({
+          state: selectedState !== 'all' ? selectedState : undefined,
+          district: selectedDistrict !== 'all' ? selectedDistrict : undefined,
+          market: selectedMarket !== 'all' ? selectedMarket : undefined,
+          category: selectedCategory !== 'all' ? selectedCategory : undefined,
+          search: searchTerm.trim() || undefined,
+          min_price: minPrice ? parseFloat(minPrice) : undefined,
+          max_price: maxPrice ? parseFloat(maxPrice) : undefined,
+          sort_by: sortBy,
+          sort_order: sortOrder,
+          page: currentPage,
+          page_size: pageSize,
+        }),
+        pricesApi.getPricesMetadata({
+          state: selectedState !== 'all' ? selectedState : undefined,
+          district: selectedDistrict !== 'all' ? selectedDistrict : undefined,
+        }),
+      ]);
+
+      if (res && res.records) {
+        setPrices(res.records);
+        if (res.records.length > 0) {
+          lastSuccessfulPricesRef.current = res.records;
+        }
         setTotalPages(res.total_pages || 1);
         setTotalFilteredRecords(res.total_records || 0);
+        setFilteredMarketsCount(res.markets_covered || 0);
+        setApiError(res.sync_error || null);
       }
-      const meta = await pricesApi.getPricesMetadata();
       if (meta) {
-        setMetadata((prev) => ({
-          ...prev,
-          total_records: meta.total_records,
-          total_commodities: meta.total_commodities,
-          total_markets: meta.total_markets,
-          last_sync_time: meta.last_sync_time,
-        }));
+        setMetadata(meta);
       }
     } finally {
       setIsSyncing(false);
     }
+  };
+
+  const resetAllFilters = () => {
+    setSearchTerm('');
+    setSelectedState('all');
+    setSelectedDistrict('all');
+    setSelectedMarket('all');
+    setSelectedCategory('all');
+    setMinPrice('');
+    setMaxPrice('');
+    setSortBy('commodity');
+    setSortOrder('asc');
+    setCurrentPage(1);
   };
 
   const handleSendMessage = async (queryText?: string) => {
@@ -189,8 +275,6 @@ export const CurrentPricePage: React.FC = () => {
 
     try {
       const botReply = await pricesApi.askChatbot(textToSend, {
-        commodity: prices[0]?.commodity || 'Tomato',
-        mandi: prices[0]?.market_name || '',
         role: role || 'farmer',
         mode: 'current',
       });
@@ -217,20 +301,28 @@ export const CurrentPricePage: React.FC = () => {
     }
   };
 
+  const formatPriceCell = (val: number) => (val > 0 ? `₹${val}` : 'N/A');
+  const formatQuintalCell = (val?: number, perKg?: number) => {
+    const q = val && val > 0 ? val : perKg && perKg > 0 ? perKg * 100 : 0;
+    return q > 0 ? `₹${Math.round(q).toLocaleString('en-IN')}/q` : 'N/A';
+  };
+
+  const isStaleBannerVisible = Boolean(metadata.is_stale || !metadata.is_live || apiError);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Header Banner */}
       <div className="rounded-2xl bg-gradient-to-r from-forest-900 via-forest-800 to-forest-900 p-6 sm:p-8 text-cream-50 shadow-md border border-forest-700">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-forest-700/80 px-3 py-1 text-xs font-semibold text-gold-300 mb-2 border border-forest-600">
-              <Database className="h-3 w-3" /> Official e-NAM Live Mandi Intelligence
+              <Database className="h-3 w-3" /> Official e-NAM National Market Price Directory
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white">
               All Agricultural Market Prices (e-NAM)
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-forest-200 max-w-2xl">
-              Official daily market prices for all crops and wholesale mandis across India from the National Agriculture Market (e-NAM).
+              Complete daily commodity rates across Indian wholesale APMC mandis powered by the National Agriculture Market (e-NAM).
             </p>
           </div>
 
@@ -261,44 +353,77 @@ export const CurrentPricePage: React.FC = () => {
         {/* Quick Highlights Row */}
         <div className="mt-6 pt-6 border-t border-forest-700/60 grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="bg-forest-950/40 rounded-xl p-3 border border-forest-800">
-            <span className="text-[11px] text-forest-300 block font-medium">Total Crops Available</span>
+            <span className="text-[11px] text-forest-300 block font-medium">Total Crops Supported</span>
             <span className="text-base sm:text-lg font-bold text-emerald-400 mt-0.5 block">
-              {metadata.total_commodities > 0 ? `${metadata.total_commodities} Commodities` : '160+ Commodities'}
+              {metadata.total_commodities > 0 ? `${metadata.total_commodities} Commodities` : 'Unavailable'}
             </span>
           </div>
           <div className="bg-forest-950/40 rounded-xl p-3 border border-forest-800">
-            <span className="text-[11px] text-forest-300 block font-medium">APMC Mandis Covered</span>
+            <span className="text-[11px] text-forest-300 block font-medium">Total Markets Covered</span>
             <span className="text-base sm:text-lg font-bold text-gold-300 mt-0.5 block">
-              {metadata.total_markets > 0 ? `${metadata.total_markets} Mandis` : '700+ Mandis'}
+              {metadata.total_markets > 0 ? `${metadata.total_markets.toLocaleString('en-IN')} Mandis` : 'Unavailable'}
             </span>
           </div>
           <div className="bg-forest-950/40 rounded-xl p-3 border border-forest-800">
-            <span className="text-[11px] text-forest-300 block font-medium">Active Market Records</span>
+            <span className="text-[11px] text-forest-300 block font-medium">Total e-NAM Records</span>
             <span className="text-base sm:text-lg font-bold text-cream-100 mt-0.5 block">
-              {metadata.total_records > 0 ? metadata.total_records.toLocaleString('en-IN') : 'Live Catalog'}
+              {metadata.total_records > 0 ? metadata.total_records.toLocaleString('en-IN') : '0'}
             </span>
           </div>
           <div className="bg-forest-950/40 rounded-xl p-3 border border-forest-800">
-            <span className="text-[11px] text-forest-300 block font-medium">e-NAM Sync Status</span>
-            <span className="text-xs sm:text-sm font-bold text-emerald-300 mt-0.5 block truncate" title={metadata.last_sync_time || 'Latest'}>
-              {metadata.last_sync_time ? `Synced: ${metadata.last_sync_time.split(' ')[1] || metadata.last_sync_time}` : 'Connected'}
+            <span className="text-[11px] text-forest-300 block font-medium">Last Successful Sync</span>
+            <span
+              className={`text-xs sm:text-sm font-bold mt-0.5 block truncate ${
+                metadata.is_live ? 'text-emerald-300' : 'text-amber-300'
+              }`}
+              title={metadata.last_sync_time || 'Not synced yet'}
+            >
+              {metadata.last_sync_time || 'Pending sync'}
             </span>
           </div>
         </div>
       </div>
 
+      {/* Stale Data / API Error / Sync Feedback Banner */}
+      {isStaleBannerVisible && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
+          <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-bold">
+              {prices.length > 0
+                ? 'Showing last successfully fetched e-NAM data (cached/stale)'
+                : 'e-NAM price service temporarily unavailable'}
+            </p>
+            <p className="text-amber-800">
+              {apiError || metadata.sync_error || 'Live synchronization is pending or could not reach the upstream gateway.'}
+              {metadata.last_sync_time ? ` Last successful sync: ${metadata.last_sync_time}.` : ''}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {syncNotice && (
+        <div className="rounded-xl border border-forest-200 bg-forest-50 px-4 py-2.5 text-xs text-forest-900 flex items-center justify-between">
+          <span>{syncNotice}</span>
+          <button onClick={() => setSyncNotice(null)} className="text-forest-500 hover:text-forest-800 font-bold">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Main Grid: Price List & AI Chatbot */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left 2 Cols: Search, Filters, and Cards */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Search & Filter Bar */}
+        {/* Left 2 Cols: Search, Filters, and Cards/Table */}
+        <div className="lg:col-span-2 space-y-5">
+          {/* Search & Multi-Faceted Filter Bar */}
           <div className="rounded-2xl bg-white p-4 sm:p-5 border border-cream-200 shadow-xs space-y-4">
+            {/* Search & Sort Row */}
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
                 <Search className="absolute left-3.5 top-3 h-4 w-4 text-forest-400" />
                 <input
                   type="text"
-                  placeholder="Search any crop (Tomato, Onion, Maize, Ginger...), variety, or Mandi..."
+                  placeholder="Search any crop (Tomato, Maize, Ginger, Areca...), variety, or Mandi..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="w-full rounded-xl bg-cream-50 pl-10 pr-4 py-2 text-sm text-forest-950 border border-cream-200 focus:outline-hidden focus:border-forest-600 focus:bg-white transition"
@@ -306,22 +431,9 @@ export const CurrentPricePage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                <Filter className="h-4 w-4 text-forest-500" />
+                <SlidersHorizontal className="h-4 w-4 text-forest-500 flex-shrink-0" />
                 <select
-                  value={selectedState}
-                  onChange={(e) => setSelectedState(e.target.value)}
-                  className="rounded-xl bg-cream-50 px-3 py-2 text-xs sm:text-sm font-medium text-forest-950 border border-cream-200 focus:outline-hidden cursor-pointer max-w-[150px]"
-                >
-                  <option value="all">All States</option>
-                  {(metadata.all_states.length > 0 ? metadata.all_states : ['Karnataka', 'Maharashtra', 'Madhya Pradesh', 'Punjab', 'Rajasthan', 'Tamil Nadu', 'Uttar Pradesh']).map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-forest-500" />
-                <select
+                  aria-label="Sort prices"
                   value={`${sortBy}-${sortOrder}`}
                   onChange={(e) => {
                     const [sb, so] = e.target.value.split('-');
@@ -334,17 +446,63 @@ export const CurrentPricePage: React.FC = () => {
                   <option value="commodity-desc">Crop: Z to A</option>
                   <option value="modal_price-desc">Modal Price: High to Low</option>
                   <option value="modal_price-asc">Modal Price: Low to High</option>
-                  <option value="market-asc">Market Name</option>
-                  <option value="arrival_date-desc">Latest Date</option>
+                  <option value="min_price-desc">Min Price: High to Low</option>
+                  <option value="min_price-asc">Min Price: Low to High</option>
+                  <option value="max_price-desc">Max Price: High to Low</option>
+                  <option value="max_price-asc">Max Price: Low to High</option>
+                  <option value="market-asc">Market Name (A–Z)</option>
+                  <option value="arrival_date-desc">Latest Market Update</option>
                 </select>
               </div>
             </div>
 
-            {/* Category Pills & Price Filter */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-cream-100">
+            {/* Cascading Location Filters: State -> District -> Mandi/Market */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <Filter className="h-3.5 w-3.5 text-forest-500 flex-shrink-0" />
+                <select
+                  aria-label="Filter by state"
+                  value={selectedState}
+                  onChange={(e) => handleStateChange(e.target.value)}
+                  className="w-full rounded-xl bg-cream-50 px-3 py-2 text-xs font-medium text-forest-950 border border-cream-200 focus:outline-hidden cursor-pointer"
+                >
+                  <option value="all">All States ({metadata.all_states.length})</option>
+                  {metadata.all_states.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+
+              <select
+                aria-label="Filter by district"
+                value={selectedDistrict}
+                onChange={(e) => handleDistrictChange(e.target.value)}
+                className="w-full rounded-xl bg-cream-50 px-3 py-2 text-xs font-medium text-forest-950 border border-cream-200 focus:outline-hidden cursor-pointer"
+              >
+                <option value="all">All Districts ({metadata.all_districts.length})</option>
+                {metadata.all_districts.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by mandi or market"
+                value={selectedMarket}
+                onChange={(e) => setSelectedMarket(e.target.value)}
+                className="w-full rounded-xl bg-cream-50 px-3 py-2 text-xs font-medium text-forest-950 border border-cream-200 focus:outline-hidden cursor-pointer"
+              >
+                <option value="all">All Mandis ({metadata.all_markets.length})</option>
+                {metadata.all_markets.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Category Pills & Price Range Filter */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-cream-100">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
                 <span className="text-forest-500 font-semibold mr-1">Category:</span>
-                {['all', 'vegetables', 'grains', 'fruits', 'spices', 'oilseeds', 'pulses'].map((cat) => (
+                {['all', 'vegetables', 'fruits', 'grains', 'spices', 'oilseeds', 'pulses', 'other'].map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
@@ -360,10 +518,11 @@ export const CurrentPricePage: React.FC = () => {
               </div>
 
               {/* Price range inputs */}
-              <div className="flex items-center gap-1.5 text-xs text-forest-700">
-                <span className="font-semibold text-forest-500">₹/kg:</span>
+              <div className="flex items-center gap-1.5 text-xs text-forest-700 flex-shrink-0">
+                <span className="font-semibold text-forest-500">Modal ₹/kg:</span>
                 <input
                   type="number"
+                  min={0}
                   placeholder="Min"
                   value={minPrice}
                   onChange={(e) => setMinPrice(e.target.value)}
@@ -372,6 +531,7 @@ export const CurrentPricePage: React.FC = () => {
                 <span>–</span>
                 <input
                   type="number"
+                  min={0}
                   placeholder="Max"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
@@ -381,18 +541,60 @@ export const CurrentPricePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Dataset Status Banner */}
-          <div className="flex items-center justify-between text-xs text-forest-600 px-1">
+          {/* Dataset Status Bar + View Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-forest-600 px-1">
             <span>
-              Showing <strong>{prices.length}</strong> of <strong>{totalFilteredRecords.toLocaleString('en-IN')}</strong> matching market records
+              Showing <strong>{prices.length}</strong> of <strong>{totalFilteredRecords.toLocaleString('en-IN')}</strong> matching records
+              {filteredMarketsCount > 0 ? ` across ${filteredMarketsCount.toLocaleString('en-IN')} markets` : ''}
             </span>
-            <span className="flex items-center gap-1 font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              Source: e-NAM
-            </span>
+
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Records per page"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="rounded-lg bg-white border border-cream-200 px-2 py-1 text-xs text-forest-800"
+              >
+                <option value={24}>24 / page</option>
+                <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
+              </select>
+
+              <div className="inline-flex rounded-lg border border-cream-200 bg-white p-0.5">
+                <button
+                  onClick={() => setViewMode('cards')}
+                  aria-label="Cards view"
+                  className={`p-1 rounded ${viewMode === 'cards' ? 'bg-forest-700 text-white' : 'text-forest-600 hover:bg-cream-100'}`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={() => setViewMode('table')}
+                  aria-label="Table view"
+                  className={`p-1 rounded ${viewMode === 'table' ? 'bg-forest-700 text-white' : 'text-forest-600 hover:bg-cream-100'}`}
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <span
+                className={`flex items-center gap-1 font-medium px-2 py-0.5 rounded-md border ${
+                  metadata.is_live && !metadata.is_stale
+                    ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                    : 'text-amber-700 bg-amber-50 border-amber-200'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    metadata.is_live && !metadata.is_stale ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  }`}
+                />
+                Source: eNAM {metadata.is_live && !metadata.is_stale ? '(Live)' : '(Cached)'}
+              </span>
+            </div>
           </div>
 
-          {/* Mandi Rates Cards / Table */}
+          {/* Mandi Rates Cards or Table */}
           {isLoading ? (
             <div className="py-20 text-center text-forest-700 font-medium space-y-2">
               <div className="h-6 w-6 border-2 border-forest-600 border-t-transparent rounded-full animate-spin mx-auto" />
@@ -401,20 +603,73 @@ export const CurrentPricePage: React.FC = () => {
           ) : prices.length === 0 ? (
             <div className="rounded-2xl bg-white border border-cream-200 p-12 text-center text-forest-700">
               <Info className="mx-auto h-10 w-10 text-forest-400 mb-2" />
-              <h3 className="text-base font-bold text-forest-950">No e-NAM mandi data matching your criteria</h3>
-              <p className="text-xs text-forest-600 mt-1">Try clearing the search or state/price filters.</p>
-              <button
-                onClick={() => {
-                  setSearchTerm('');
-                  setSelectedState('all');
-                  setSelectedCategory('all');
-                  setMinPrice('');
-                  setMaxPrice('');
-                }}
-                className="mt-4 rounded-xl bg-forest-700 px-4 py-2 text-xs font-semibold text-white hover:bg-forest-800 transition"
-              >
-                Reset All Filters
-              </button>
+              <h3 className="text-base font-bold text-forest-950">
+                {apiError ? 'e-NAM crop price data is currently unavailable' : 'No e-NAM mandi records match your filters'}
+              </h3>
+              <p className="text-xs text-forest-600 mt-1">
+                {apiError
+                  ? apiError
+                  : 'Try resetting your search, state, district, market, or price filters.'}
+              </p>
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <button
+                  onClick={resetAllFilters}
+                  className="rounded-xl bg-forest-700 px-4 py-2 text-xs font-semibold text-white hover:bg-forest-800 transition"
+                >
+                  Reset All Filters
+                </button>
+                {apiError && (
+                  <button
+                    onClick={handleManualSync}
+                    className="rounded-xl bg-cream-100 px-4 py-2 text-xs font-semibold text-forest-800 hover:bg-cream-200 transition"
+                  >
+                    Retry e-NAM Sync
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : viewMode === 'table' ? (
+            <div className="rounded-2xl bg-white border border-cream-200 shadow-xs overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="bg-forest-900/5 border-b border-cream-200 text-forest-900 font-bold">
+                    <th className="px-3.5 py-3">Crop</th>
+                    <th className="px-3.5 py-3">Market</th>
+                    <th className="px-3.5 py-3">Location</th>
+                    <th className="px-3.5 py-3 text-right">Min Price</th>
+                    <th className="px-3.5 py-3 text-right">Max Price</th>
+                    <th className="px-3.5 py-3 text-right">Modal Price</th>
+                    <th className="px-3.5 py-3">Arrival Date</th>
+                    <th className="px-3.5 py-3">Unit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-cream-100">
+                  {prices.map((item) => (
+                    <tr key={item.id} className="hover:bg-cream-50/80 transition">
+                      <td className="px-3.5 py-3">
+                        <div className="font-bold text-forest-950">{item.commodity}</div>
+                        <div className="text-[11px] text-forest-500">
+                          {item.variety}{item.grade ? ` · ${item.grade}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-3 font-medium text-forest-900">{item.market_name}</td>
+                      <td className="px-3.5 py-3 text-forest-700">
+                        {item.district ? `${item.district}, ` : ''}{item.state}
+                      </td>
+                      <td className="px-3.5 py-3 text-right text-forest-700">{formatPriceCell(item.min_price)}</td>
+                      <td className="px-3.5 py-3 text-right text-forest-700">{formatPriceCell(item.max_price)}</td>
+                      <td className="px-3.5 py-3 text-right">
+                        <div className="font-black text-forest-950">{formatPriceCell(item.modal_price)}</div>
+                        <div className="text-[10px] text-forest-400">
+                          {formatQuintalCell(item.modal_price_quintal, item.modal_price)}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-3 text-forest-600 whitespace-nowrap">{item.arrival_date}</td>
+                      <td className="px-3.5 py-3 text-forest-600">₹/{item.unit}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : (
             <div className="space-y-3">
@@ -423,7 +678,7 @@ export const CurrentPricePage: React.FC = () => {
                   key={item.id}
                   className="rounded-xl bg-white p-4 sm:p-5 border border-cream-200 shadow-xs hover:border-forest-400 hover:shadow-md transition flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-base font-black text-forest-950">{item.commodity}</h3>
                       {item.variety && (
@@ -431,7 +686,7 @@ export const CurrentPricePage: React.FC = () => {
                           {item.variety}
                         </span>
                       )}
-                      {item.grade && item.grade !== 'FAQ' && (
+                      {item.grade && (
                         <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
                           Grade: {item.grade}
                         </span>
@@ -453,7 +708,7 @@ export const CurrentPricePage: React.FC = () => {
                         <>
                           <span>•</span>
                           <span className="flex items-center gap-1 text-forest-500">
-                            <Calendar className="h-3 w-3" /> {item.arrival_date}
+                            <Calendar className="h-3 w-3" /> Arrival: {item.arrival_date}
                           </span>
                         </>
                       )}
@@ -463,19 +718,22 @@ export const CurrentPricePage: React.FC = () => {
                   <div className="flex items-center justify-between sm:justify-end gap-6 border-t sm:border-t-0 pt-3 sm:pt-0 border-cream-100">
                     <div className="text-left sm:text-right">
                       <div className="text-xs text-forest-500 font-medium">
-                        Min: ₹{item.min_price} – Max: ₹{item.max_price}/{item.unit}
+                        Min: {formatPriceCell(item.min_price)} – Max: {formatPriceCell(item.max_price)} / {item.unit}
                       </div>
                       <div className="text-xl font-black text-forest-950">
-                        ₹{item.modal_price} <span className="text-xs font-semibold text-forest-600">/ {item.unit}</span>
+                        {formatPriceCell(item.modal_price)}{' '}
+                        {item.modal_price > 0 && (
+                          <span className="text-xs font-semibold text-forest-600">/ {item.unit}</span>
+                        )}
                       </div>
                       <div className="text-[11px] text-forest-400">
-                        ₹{(item.modal_price * 100).toLocaleString('en-IN')}/quintal
+                        {formatQuintalCell(item.modal_price_quintal, item.modal_price)}
                       </div>
                     </div>
 
                     <div className="text-right">
                       <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        e-NAM Verified
+                        e-NAM
                       </span>
                     </div>
                   </div>
@@ -496,7 +754,8 @@ export const CurrentPricePage: React.FC = () => {
               </button>
 
               <div className="text-xs font-semibold text-forest-800">
-                Page <span className="text-forest-950 font-black">{currentPage}</span> of <span className="text-forest-950 font-black">{totalPages}</span>
+                Page <span className="text-forest-950 font-black">{currentPage}</span> of{' '}
+                <span className="text-forest-950 font-black">{totalPages}</span>
               </div>
 
               <button
@@ -541,10 +800,10 @@ export const CurrentPricePage: React.FC = () => {
             {/* Quick Suggestion Pills */}
             <div className="bg-forest-50 p-2.5 border-b border-forest-100 flex gap-1.5 overflow-x-auto text-[11px]">
               <button
-                onClick={() => handleSendMessage('Where is tomato selling highest today?')}
+                onClick={() => handleSendMessage('What is the current price of tomato in Karnataka?')}
                 className="rounded-lg bg-white px-2.5 py-1 text-forest-800 border border-forest-200 hover:bg-forest-100 transition whitespace-nowrap shadow-2xs"
               >
-                Top Tomato Mandi?
+                Tomato in Karnataka
               </button>
               <button
                 onClick={() => handleSendMessage('Tell me the current prices of tomato, onion and potato')}
@@ -568,13 +827,13 @@ export const CurrentPricePage: React.FC = () => {
                   className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-2xs whitespace-pre-wrap ${
+                    className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-2xs ${
                       msg.sender === 'user'
                         ? 'bg-forest-700 text-white rounded-br-none'
                         : 'bg-white text-forest-950 border border-cream-200 rounded-bl-none font-sans'
                     }`}
                   >
-                    {msg.text}
+                    <ChatFormattedMessage text={msg.text} />
                   </div>
                   <span className="text-[10px] text-forest-400 mt-1 px-1">{msg.timestamp}</span>
                 </div>

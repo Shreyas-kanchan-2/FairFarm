@@ -131,18 +131,24 @@ export interface MandiPrice {
   id: string;
   commodity: string;
   variety: string;
-  category: ProduceCategory;
+  grade?: string;
+  category: ProduceCategory | string;
   state: string;
   district: string;
   market_name: string;
   min_price: number;
   max_price: number;
   modal_price: number;
+  min_price_quintal?: number;
+  max_price_quintal?: number;
+  modal_price_quintal?: number;
   unit: string;
+  price_unit?: string;
   daily_change_percent: number;
   arrivals_quintal: number;
   arrival_date: string;
   trend: 'up' | 'down' | 'stable';
+  source?: string;
 }
 
 export interface PriceForecastPoint {

@@ -7,6 +7,7 @@ import {
   TransportMatch,
   NetProfitResult,
   UserProfile,
+  MandiPrice,
 } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
@@ -790,8 +791,28 @@ export interface MandiApiResponse {
   markets_covered: number;
   commodities_covered: number;
   last_sync_time: string | null;
+  source_updated_date?: string | null;
   source: string;
   is_live: boolean;
+  is_stale?: boolean;
+  sync_error?: string | null;
+}
+
+export interface MandiMetadataResponse {
+  total_records: number;
+  total_commodities: number;
+  total_markets: number;
+  all_commodities: string[];
+  all_states: string[];
+  all_districts: string[];
+  all_markets: string[];
+  all_categories: string[];
+  last_sync_time: string | null;
+  source_updated_date?: string | null;
+  source: string;
+  is_live: boolean;
+  is_stale?: boolean;
+  sync_error?: string | null;
 }
 
 export const pricesApi = {
@@ -811,10 +832,9 @@ export const pricesApi = {
   }): Promise<MandiApiResponse> => {
     try {
       const res = await api.get('/api/prices/current', { params });
-      if (res.data && res.data.records) {
+      if (res.data && Array.isArray(res.data.records)) {
         return res.data;
       }
-      // If legacy array format was returned
       if (Array.isArray(res.data)) {
         return {
           records: res.data,
@@ -824,71 +844,63 @@ export const pricesApi = {
           page_size: res.data.length,
           markets_covered: new Set(res.data.map((r: any) => r.market_name)).size,
           commodities_covered: new Set(res.data.map((r: any) => r.commodity)).size,
-          last_sync_time: new Date().toLocaleTimeString(),
+          last_sync_time: null,
           source: 'eNAM',
           is_live: false,
+          is_stale: true,
         };
       }
       return res.data;
     } catch {
-      let data = [...MANDI_PRICES_DATA];
-      if (params?.commodity && params.commodity !== 'all') {
-        data = data.filter((m) => m.commodity.toLowerCase() === params.commodity!.toLowerCase());
-      }
-      if (params?.state && params.state !== 'all') {
-        data = data.filter((m) => m.state.toLowerCase() === params.state!.toLowerCase());
-      }
-      if (params?.category && params.category !== 'all') {
-        data = data.filter((m) => m.category.toLowerCase() === params.category!.toLowerCase());
-      }
-      if (params?.search) {
-        const q = params.search.toLowerCase();
-        data = data.filter(
-          (m) =>
-            m.commodity.toLowerCase().includes(q) ||
-            m.market_name.toLowerCase().includes(q) ||
-            m.variety.toLowerCase().includes(q) ||
-            m.state.toLowerCase().includes(q)
-        );
-      }
       return {
-        records: data,
-        total_records: data.length,
+        records: [],
+        total_records: 0,
         total_pages: 1,
         current_page: 1,
-        page_size: data.length,
-        markets_covered: new Set(data.map((m) => m.market_name)).size,
-        commodities_covered: new Set(data.map((m) => m.commodity)).size,
-        last_sync_time: 'Cached Benchmark',
-        source: 'eNAM Benchmark',
+        page_size: params?.page_size || 24,
+        markets_covered: 0,
+        commodities_covered: 0,
+        last_sync_time: null,
+        source: 'eNAM',
         is_live: false,
+        is_stale: true,
+        sync_error: 'Unable to reach the FairFarm e-NAM price service. Please ensure the backend server is running and try again.',
       };
     }
   },
 
-  getPricesMetadata: async () => {
+  getPricesMetadata: async (params?: { state?: string; district?: string }): Promise<MandiMetadataResponse> => {
     try {
-      const res = await api.get('/api/prices/metadata');
+      const res = await api.get('/api/prices/metadata', { params });
       return res.data;
     } catch {
       return {
-        total_records: MANDI_PRICES_DATA.length,
-        total_commodities: new Set(MANDI_PRICES_DATA.map((m) => m.commodity)).size,
-        total_markets: new Set(MANDI_PRICES_DATA.map((m) => m.market_name)).size,
-        all_commodities: Array.from(new Set(MANDI_PRICES_DATA.map((m) => m.commodity))).sort(),
-        all_states: Array.from(new Set(MANDI_PRICES_DATA.map((m) => m.state))).sort(),
-        last_sync_time: 'Cached',
-        source: 'eNAM Benchmark',
+        total_records: 0,
+        total_commodities: 0,
+        total_markets: 0,
+        all_commodities: [],
+        all_states: [],
+        all_districts: [],
+        all_markets: [],
+        all_categories: [],
+        last_sync_time: null,
+        source: 'eNAM',
+        is_live: false,
+        is_stale: true,
+        sync_error: 'Unable to load e-NAM metadata from backend.',
       };
     }
   },
 
   syncEnam: async () => {
     try {
-      const res = await api.post('/api/prices/sync?max_pages=5');
+      const res = await api.post('/api/prices/sync?max_pages=20');
       return res.data;
-    } catch {
-      return { status: 'fallback' };
+    } catch (err: any) {
+      return {
+        status: 'error',
+        message: err?.response?.data?.detail || 'Failed to trigger e-NAM synchronization.',
+      };
     }
   },
 
@@ -926,7 +938,10 @@ export const pricesApi = {
       });
       return res.data.response;
     } catch {
-      return generateMarketAdvisorResponse(query, context);
+      if (context?.mode === 'forecast') {
+        return generateMarketAdvisorResponse(query, context);
+      }
+      return 'Unable to reach the centralized e-NAM price service right now. Please check your connection and try again.';
     }
   },
 };
