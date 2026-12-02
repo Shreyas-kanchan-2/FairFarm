@@ -26,10 +26,12 @@ import { useAuth } from '../context/AuthContext';
 import { ChatFormattedMessage } from '../components/ChatFormattedMessage';
 
 export const CurrentPricePage: React.FC = () => {
-  const { role } = useAuth();
+  const { role, token } = useAuth();
+  const isFarmer = role === 'farmer';
 
   const [prices, setPrices] = useState<MandiPrice[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedState, setSelectedState] = useState('all');
   const [selectedDistrict, setSelectedDistrict] = useState('all');
   const [selectedMarket, setSelectedMarket] = useState('all');
@@ -38,6 +40,8 @@ export const CurrentPricePage: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
+  const [debouncedMinPrice, setDebouncedMinPrice] = useState<string>('');
+  const [debouncedMaxPrice, setDebouncedMaxPrice] = useState<string>('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(24);
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
@@ -114,6 +118,17 @@ export const CurrentPricePage: React.FC = () => {
     setCurrentPage(1);
   };
 
+  // Debounce text & price range inputs and reset page cleanly without double-fetching
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setDebouncedMinPrice(minPrice);
+      setDebouncedMaxPrice(maxPrice);
+      setCurrentPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm, minPrice, maxPrice]);
+
   // Fetch prices on filter/page change
   useEffect(() => {
     let isCancelled = false;
@@ -126,9 +141,9 @@ export const CurrentPricePage: React.FC = () => {
           district: selectedDistrict !== 'all' ? selectedDistrict : undefined,
           market: selectedMarket !== 'all' ? selectedMarket : undefined,
           category: selectedCategory !== 'all' ? selectedCategory : undefined,
-          search: searchTerm.trim() || undefined,
-          min_price: minPrice ? parseFloat(minPrice) : undefined,
-          max_price: maxPrice ? parseFloat(maxPrice) : undefined,
+          search: debouncedSearch.trim() || undefined,
+          min_price: debouncedMinPrice ? parseFloat(debouncedMinPrice) : undefined,
+          max_price: debouncedMaxPrice ? parseFloat(debouncedMaxPrice) : undefined,
           sort_by: sortBy,
           sort_order: sortOrder,
           page: currentPage,
@@ -138,7 +153,6 @@ export const CurrentPricePage: React.FC = () => {
         if (isCancelled || !res) return;
 
         if (res.sync_error && (!res.records || res.records.length === 0)) {
-          // Temporary API failure: keep last successfully fetched data visible if we had any
           setApiError(res.sync_error);
           if (lastSuccessfulPricesRef.current.length > 0) {
             setPrices(lastSuccessfulPricesRef.current);
@@ -182,21 +196,20 @@ export const CurrentPricePage: React.FC = () => {
     selectedDistrict,
     selectedMarket,
     selectedCategory,
-    searchTerm,
+    debouncedSearch,
     sortBy,
     sortOrder,
-    minPrice,
-    maxPrice,
+    debouncedMinPrice,
+    debouncedMaxPrice,
     currentPage,
     pageSize,
   ]);
 
-  // Reset to page 1 when non-page filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [selectedState, selectedDistrict, selectedMarket, selectedCategory, searchTerm, sortBy, sortOrder, minPrice, maxPrice, pageSize]);
-
   const handleManualSync = async () => {
+    if (!token) {
+      setSyncNotice('Please sign in to trigger a manual e-NAM synchronization.');
+      return;
+    }
     setIsSyncing(true);
     setSyncNotice(null);
     try {
@@ -213,9 +226,9 @@ export const CurrentPricePage: React.FC = () => {
           district: selectedDistrict !== 'all' ? selectedDistrict : undefined,
           market: selectedMarket !== 'all' ? selectedMarket : undefined,
           category: selectedCategory !== 'all' ? selectedCategory : undefined,
-          search: searchTerm.trim() || undefined,
-          min_price: minPrice ? parseFloat(minPrice) : undefined,
-          max_price: maxPrice ? parseFloat(maxPrice) : undefined,
+          search: debouncedSearch.trim() || undefined,
+          min_price: debouncedMinPrice ? parseFloat(debouncedMinPrice) : undefined,
+          max_price: debouncedMaxPrice ? parseFloat(debouncedMaxPrice) : undefined,
           sort_by: sortBy,
           sort_order: sortOrder,
           page: currentPage,
@@ -411,10 +424,10 @@ export const CurrentPricePage: React.FC = () => {
         </div>
       )}
 
-      {/* Main Grid: Price List & AI Chatbot */}
+      {/* Main Grid: Price List & Farmer-Only SVS AI Chatbot */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left 2 Cols: Search, Filters, and Cards/Table */}
-        <div className="lg:col-span-2 space-y-5">
+        {/* Left Cols: Search, Filters, and Cards/Table */}
+        <div className={`${isFarmer ? 'lg:col-span-2' : 'lg:col-span-3'} space-y-5`}>
           {/* Search & Multi-Faceted Filter Bar */}
           <div className="rounded-2xl bg-white p-4 sm:p-5 border border-cream-200 shadow-xs space-y-4">
             {/* Search & Sort Row */}
@@ -439,6 +452,7 @@ export const CurrentPricePage: React.FC = () => {
                     const [sb, so] = e.target.value.split('-');
                     setSortBy(sb);
                     setSortOrder(so as 'asc' | 'desc');
+                    setCurrentPage(1);
                   }}
                   className="rounded-xl bg-cream-50 px-3 py-2 text-xs sm:text-sm font-medium text-forest-950 border border-cream-200 focus:outline-hidden cursor-pointer"
                 >
@@ -488,7 +502,10 @@ export const CurrentPricePage: React.FC = () => {
               <select
                 aria-label="Filter by mandi or market"
                 value={selectedMarket}
-                onChange={(e) => setSelectedMarket(e.target.value)}
+                onChange={(e) => {
+                  setSelectedMarket(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full rounded-xl bg-cream-50 px-3 py-2 text-xs font-medium text-forest-950 border border-cream-200 focus:outline-hidden cursor-pointer"
               >
                 <option value="all">All Mandis ({metadata.all_markets.length})</option>
@@ -505,7 +522,10 @@ export const CurrentPricePage: React.FC = () => {
                 {['all', 'vegetables', 'fruits', 'grains', 'spices', 'oilseeds', 'pulses', 'other'].map((cat) => (
                   <button
                     key={cat}
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setCurrentPage(1);
+                    }}
                     className={`rounded-lg px-2.5 py-1 font-medium capitalize transition whitespace-nowrap ${
                       selectedCategory === cat
                         ? 'bg-forest-700 text-white font-semibold shadow-xs'
@@ -552,7 +572,10 @@ export const CurrentPricePage: React.FC = () => {
               <select
                 aria-label="Records per page"
                 value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
                 className="rounded-lg bg-white border border-cream-200 px-2 py-1 text-xs text-forest-800"
               >
                 <option value={24}>24 / page</option>
@@ -665,7 +688,12 @@ export const CurrentPricePage: React.FC = () => {
                         </div>
                       </td>
                       <td className="px-3.5 py-3 text-forest-600 whitespace-nowrap">{item.arrival_date}</td>
-                      <td className="px-3.5 py-3 text-forest-600">₹/{item.unit}</td>
+                      <td className="px-3.5 py-3 text-forest-600">
+                        <div>₹/{item.unit}</div>
+                        <div className="text-[10px] text-forest-400">
+                          {item.price_unit || 'Rs./Quintal'}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -727,14 +755,19 @@ export const CurrentPricePage: React.FC = () => {
                         )}
                       </div>
                       <div className="text-[11px] text-forest-400">
-                        {formatQuintalCell(item.modal_price_quintal, item.modal_price)}
+                        {formatQuintalCell(item.modal_price_quintal, item.modal_price)} · {item.price_unit || 'Rs./Quintal'}
                       </div>
                     </div>
 
-                    <div className="text-right">
+                    <div className="text-right space-y-1">
                       <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        e-NAM
+                        {item.source || 'e-NAM'}
                       </span>
+                      {metadata.last_sync_time && (
+                        <div className="text-[10px] text-forest-400 whitespace-nowrap">
+                          Sync: {metadata.last_sync_time}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -780,7 +813,8 @@ export const CurrentPricePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Col: Interactive Market Advisor Chatbot */}
+        {/* Right Col: Interactive Market Advisor Chatbot (Farmer-only SVS) */}
+        {isFarmer && (
         <div className="space-y-4">
           <div className="rounded-2xl bg-white border border-cream-200 shadow-xs overflow-hidden flex flex-col h-[650px] sticky top-6">
             {/* Chatbot Header */}
@@ -866,6 +900,7 @@ export const CurrentPricePage: React.FC = () => {
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

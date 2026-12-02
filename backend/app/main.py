@@ -1,33 +1,60 @@
 """FairFarm FastAPI Backend Application Entrypoint.
 
 Agricultural direct marketplace platform with NetProfit analysis,
-shared transport pooling, and multilingual voice capabilities.
+shared transport pooling, e-NAM market synchronization, and multilingual voice capabilities.
 """
 
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from supabase import acreate_client, AsyncClient
+from supabase import acreate_client
 
 from app.config import settings
 from app.routers import auth, offers, orders, produce, transport, voice, prices
+from app.services.enam_central_service import set_supabase_client, sync_enam_data
+
+logger = logging.getLogger(__name__)
+
+
+async def _periodic_enam_sync_loop(interval_seconds: int) -> None:
+    """Periodically refresh e-NAM market data in the background without blocking startup."""
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            await asyncio.to_thread(sync_enam_data, force=False)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.warning("Periodic e-NAM sync warning: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan manager to initialize async Supabase client."""
-    # Use service role key for backend operations if provided, otherwise fallback to anon key
+    """Application lifespan manager to initialize Supabase client and e-NAM scheduler."""
     key = settings.SUPABASE_SERVICE_ROLE_KEY or settings.SUPABASE_ANON_KEY
     if key and key not in ("your-anon-key-here", "your-service-role-key-here", ""):
         try:
             app.state.supabase = await acreate_client(settings.SUPABASE_URL, key)
+            set_supabase_client(app.state.supabase)
         except Exception as exc:
             print(f"Notice: Supabase client initialization warning: {exc}")
             app.state.supabase = None
     else:
-        print("Notice: No live Supabase credentials configured. Running in mock/local mode.")
+        print("Notice: No live Supabase credentials configured. Running with local e-NAM SQLite/cache mode.")
         app.state.supabase = None
-    yield
+
+    sync_interval = max(300, int(getattr(settings, "ENAM_SYNC_INTERVAL_SECONDS", 3600) or 3600))
+    sync_task = asyncio.create_task(_periodic_enam_sync_loop(sync_interval))
+    try:
+        yield
+    finally:
+        sync_task.cancel()
+        try:
+            await sync_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -39,14 +66,17 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# CORS Middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS Middleware (supports explicit origins + Vercel preview/production regex)
+cors_kwargs = {
+    "allow_origins": settings.cors_origins_list,
+    "allow_credentials": True,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+if settings.CORS_ORIGIN_REGEX and settings.CORS_ORIGIN_REGEX.strip():
+    cors_kwargs["allow_origin_regex"] = settings.CORS_ORIGIN_REGEX.strip()
+
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 # Include All Routers under /api/ prefix
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication & Profiles"])

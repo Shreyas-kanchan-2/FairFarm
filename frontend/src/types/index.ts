@@ -149,6 +149,8 @@ export interface MandiPrice {
   arrival_date: string;
   trend: 'up' | 'down' | 'stable';
   source?: string;
+  source_updated_date?: string | null;
+  last_updated?: string;
 }
 
 export interface PriceForecastPoint {

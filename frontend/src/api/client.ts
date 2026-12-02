@@ -10,10 +10,11 @@ import {
   MandiPrice,
 } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -850,7 +851,20 @@ export const pricesApi = {
           is_stale: true,
         };
       }
-      return res.data;
+      return {
+        records: [],
+        total_records: 0,
+        total_pages: 1,
+        current_page: params?.page || 1,
+        page_size: params?.page_size || 24,
+        markets_covered: 0,
+        commodities_covered: 0,
+        last_sync_time: null,
+        source: 'eNAM',
+        is_live: false,
+        is_stale: true,
+        sync_error: 'The price service returned an invalid response. Please check the API configuration and try again.',
+      };
     } catch {
       return {
         records: [],
@@ -872,7 +886,31 @@ export const pricesApi = {
   getPricesMetadata: async (params?: { state?: string; district?: string }): Promise<MandiMetadataResponse> => {
     try {
       const res = await api.get('/api/prices/metadata', { params });
-      return res.data;
+      const data = res.data;
+      const hasValidLists = data &&
+        Array.isArray(data.all_commodities) &&
+        Array.isArray(data.all_states) &&
+        Array.isArray(data.all_districts) &&
+        Array.isArray(data.all_markets) &&
+        Array.isArray(data.all_categories);
+
+      if (hasValidLists) return data;
+
+      return {
+        total_records: 0,
+        total_commodities: 0,
+        total_markets: 0,
+        all_commodities: [],
+        all_states: [],
+        all_districts: [],
+        all_markets: [],
+        all_categories: [],
+        last_sync_time: null,
+        source: 'eNAM',
+        is_live: false,
+        is_stale: true,
+        sync_error: 'The price service returned an invalid metadata response. Please check the API configuration and try again.',
+      };
     } catch {
       return {
         total_records: 0,
@@ -894,7 +932,7 @@ export const pricesApi = {
 
   syncEnam: async () => {
     try {
-      const res = await api.post('/api/prices/sync?max_pages=20');
+      const res = await api.post('/api/prices/sync?max_pages=30', undefined, { timeout: 60000 });
       return res.data;
     } catch (err: any) {
       return {

@@ -20,6 +20,7 @@ export default defineConfig({
     },
   },
   test: {
+    pool: 'vmThreads',
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
   },
 })

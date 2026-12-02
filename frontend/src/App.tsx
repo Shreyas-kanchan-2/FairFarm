@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -7,21 +7,21 @@ import { Footer } from './components/Footer';
 import { ProtectedRoute } from './components/Guards';
 import { SVSChatbot } from './components/SVSChatbot';
 
-// Pages
-import { HomePage } from './pages/HomePage';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { BuyerMarketplace } from './pages/BuyerMarketplace';
-import { FarmerDashboard } from './pages/FarmerDashboard';
-import { BuyerDashboard } from './pages/BuyerDashboard';
-import { MyListingsPage } from './pages/MyListingsPage';
-import { CreateListingPage } from './pages/CreateListingPage';
-import { ListingOffersPage } from './pages/ListingOffersPage';
-import { BuyerOffersPage } from './pages/BuyerOffersPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { TransportHubPage } from './pages/TransportHubPage';
-import { CurrentPricePage } from './pages/CurrentPricePage';
-import { FuturePricePage } from './pages/FuturePricePage';
+// Load route screens only when visited to keep the initial JavaScript small.
+const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })));
+const LoginPage = lazy(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/RegisterPage').then((module) => ({ default: module.RegisterPage })));
+const BuyerMarketplace = lazy(() => import('./pages/BuyerMarketplace').then((module) => ({ default: module.BuyerMarketplace })));
+const FarmerDashboard = lazy(() => import('./pages/FarmerDashboard').then((module) => ({ default: module.FarmerDashboard })));
+const BuyerDashboard = lazy(() => import('./pages/BuyerDashboard').then((module) => ({ default: module.BuyerDashboard })));
+const MyListingsPage = lazy(() => import('./pages/MyListingsPage').then((module) => ({ default: module.MyListingsPage })));
+const CreateListingPage = lazy(() => import('./pages/CreateListingPage').then((module) => ({ default: module.CreateListingPage })));
+const ListingOffersPage = lazy(() => import('./pages/ListingOffersPage').then((module) => ({ default: module.ListingOffersPage })));
+const BuyerOffersPage = lazy(() => import('./pages/BuyerOffersPage').then((module) => ({ default: module.BuyerOffersPage })));
+const OrdersPage = lazy(() => import('./pages/OrdersPage').then((module) => ({ default: module.OrdersPage })));
+const TransportHubPage = lazy(() => import('./pages/TransportHubPage').then((module) => ({ default: module.TransportHubPage })));
+const CurrentPricePage = lazy(() => import('./pages/CurrentPricePage').then((module) => ({ default: module.CurrentPricePage })));
+const FuturePricePage = lazy(() => import('./pages/FuturePricePage').then((module) => ({ default: module.FuturePricePage })));
 
 function DashboardRedirect() {
   const { user, isLoading } = useAuth();
@@ -50,6 +50,7 @@ export default function App() {
     <BrowserRouter>
       <LanguageProvider>
         <AuthProvider>
+          <Suspense fallback={<div className="min-h-[50vh] grid place-items-center text-forest-700">Loading FairFarm...</div>}>
           <Routes>
             <Route element={<AppLayout />}>
               {/* Public & Common Routes */}
@@ -86,6 +87,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
+          </Suspense>
         </AuthProvider>
       </LanguageProvider>
     </BrowserRouter>

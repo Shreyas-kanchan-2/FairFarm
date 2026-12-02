@@ -188,3 +188,109 @@ def test_stale_data_transparency_and_sync_auth():
         with ecs._STORE_LOCK:
             ecs._CENTRAL_STORE["sync_error"] = orig_err
             ecs._CENTRAL_STORE["last_sync_timestamp"] = orig_ts
+
+
+def test_enam_history_and_state_aliases():
+    """Verify historical archive endpoint and state alias filtering (e.g. Kerala -> Keralam)."""
+    r_hist = client.get("/api/prices/history", params={"commodity": "Tomato", "limit": 10})
+    assert r_hist.status_code == 200
+    d_hist = r_hist.json()
+    assert d_hist["count"] > 0
+    assert all("tomato" in r["commodity"].lower() for r in d_hist["records"])
+
+    # State alias: Kerala should match Keralam records
+    r_kerala = client.get("/api/prices/current", params={"state": "Kerala", "page_size": 10})
+    assert r_kerala.status_code == 200
+    assert r_kerala.json()["total_records"] > 0
+
+
+def test_svs_all_crop_prices_and_district_vs_market():
+    """Verify SVS doesn't swallow 'all tomato prices' or fail on district/market name overlap."""
+    r_all_tomato = client.post(
+        "/api/prices/chat",
+        json={"query": "Show me all tomato prices across mandis"},
+    )
+    assert r_all_tomato.status_code == 200
+    assert r_all_tomato.json()["commodity"] == "Tomato"
+    assert "Highest Modal Price" in r_all_tomato.json()["response"]
+
+    # Multi-crop comparison summary
+    r_multi = client.post(
+        "/api/prices/chat",
+        json={"query": "Compare prices of tomato and onion"},
+    )
+    assert r_multi.status_code == 200
+    resp_text = r_multi.json()["response"]
+    assert "Tomato" in resp_text
+    assert "Onion" in resp_text
+    assert "Highest Modal Price" in resp_text
+
+    # Generic word "mandi" must NOT falsely filter by Himachal's "Mandi" district
+    r_highest_wheat = client.post(
+        "/api/prices/chat",
+        json={"query": "Which mandi has the highest modal price for wheat?"},
+    )
+    assert r_highest_wheat.status_code == 200
+    wheat_text = r_highest_wheat.json()["response"]
+    assert "Highest Modal Price" in wheat_text
+    assert "couldn't find" not in wheat_text.lower()
+
+
+def test_enam_validation_and_upstream_failure_handling(monkeypatch):
+    """Verify invalid zero-price records are rejected and upstream failure preserves cache safely."""
+    assert ecs._format_record({"commodity": "Tomato", "market": "Pune APMC", "min_price": 0, "max_price": 0, "modal_price": 0}) is None
+    valid = ecs._format_record({
+        "commodity": "Tomato",
+        "market": "Pune APMC",
+        "state": "Maharashtra",
+        "district": "Pune",
+        "variety": "Local",
+        "grade": "FAQ",
+        "min_price": "2000",
+        "max_price": "3000",
+        "modal_price": "2500",
+        "arrival_date": "02/12/2026",
+    })
+    assert valid is not None
+    assert valid["modal_price"] == 25.0
+    assert valid["price_unit"] == "Rs./Quintal"
+
+    # Simulate upstream failure during forced sync with a fake API key
+    with ecs._STORE_LOCK:
+        orig_records = list(ecs._CENTRAL_STORE["records"])
+        orig_err = ecs._CENTRAL_STORE["sync_error"]
+        orig_ts = ecs._CENTRAL_STORE["last_sync_timestamp"]
+
+    def _boom(*args, **kwargs):
+        raise ecs.requests.Timeout("Simulated 504/timeout from data.gov.in")
+
+    monkeypatch.setattr(ecs.settings, "DATA_GOV_API_KEY", "test-dummy-key")
+    monkeypatch.setattr(ecs.requests, "get", _boom)
+    try:
+        res = ecs.sync_enam_data(force=True, max_pages=1)
+        assert res["status"] == "stale_fallback"
+        assert res["is_live"] is False
+        assert res["total_records"] == len(orig_records)
+        cur = client.get("/api/prices/current", params={"page_size": 5}).json()
+        assert cur["is_live"] is False
+        assert cur["is_stale"] is True
+        assert len(cur["records"]) == 5
+    finally:
+        with ecs._STORE_LOCK:
+            ecs._CENTRAL_STORE["records"] = orig_records
+            ecs._CENTRAL_STORE["sync_error"] = orig_err
+            ecs._CENTRAL_STORE["last_sync_timestamp"] = orig_ts
+            ecs._rebuild_metadata_unlocked()
+
+
+def test_vercel_cors_headers_allowed():
+    """Verify CORS allows deployed Vercel frontend origins."""
+    resp = client.options(
+        "/api/prices/current",
+        headers={
+            "Origin": "https://fairfarm-demo.vercel.app",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "https://fairfarm-demo.vercel.app"
