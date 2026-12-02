@@ -32,10 +32,26 @@ class Settings(BaseSettings):
         description="Default ElevenLabs Voice ID (Rachel)",
     )
 
-    # Real-Time Agricultural Market Data (data.gov.in Agmarknet API)
+    # Real-Time Agricultural Market Data / e-NAM (data.gov.in Agmarknet API)
+    DATA_GOV_API_KEY: Optional[str] = Field(
+        default=None,
+        description="API key from data.gov.in for daily mandi commodity prices",
+    )
     DATA_GOV_IN_API_KEY: Optional[str] = Field(
         default=None,
-        description="Optional data.gov.in API key for live Agmarknet mandi prices",
+        description="Alias for DATA_GOV_API_KEY for live Agmarknet mandi prices",
+    )
+
+    @property
+    def mandi_api_key(self) -> Optional[str]:
+        """Return whichever data.gov.in API key is configured."""
+        return self.DATA_GOV_API_KEY or self.DATA_GOV_IN_API_KEY
+    
+	
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env", "../../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     # Application & CORS
@@ -43,19 +59,6 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173",
         description="Comma-separated list of allowed CORS origins",
-    )
-
-    # e-NAM / OGD Mandi Price API
-    DATA_GOV_API_KEY: Optional[str] = Field(
-	default=None,
-  	description="API key from data.gov.in for daily mandi commodity prices",
-    )
-    
-	
-    model_config = SettingsConfigDict(
-   	 env_file=(".env", "../.env", "../../.env"),
-  	 env_file_encoding="utf-8",
-    	 extra="ignore",
     )
 
     @property

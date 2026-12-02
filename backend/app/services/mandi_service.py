@@ -47,7 +47,7 @@ def fetch_mandi_prices(
         if now - cached_at < _TTL_SECONDS:
             return cached_rows
 
-    api_key = (settings.DATA_GOV_API_KEY or "").strip()
+    api_key = (settings.mandi_api_key or "").strip()
     if not api_key:
         logger.warning("DATA_GOV_API_KEY is missing in .env — returning empty results")
         return []
@@ -65,14 +65,14 @@ def fetch_mandi_prices(
         params["filters[commodity]"] = commodity
 
     try:
-        response = requests.get(MANDI_API_URL, params=params, timeout=20)
+        response = requests.get(MANDI_API_URL, params=params, timeout=5)
         response.raise_for_status()
         raw_records = response.json().get("records", [])
     except requests.Timeout:
-        logger.warning("data.gov.in mandi API timed out after 20s — returning empty results")
+        logger.warning("data.gov.in mandi API timed out after 5s — returning fallback")
         return []
     except requests.ConnectionError:
-        logger.warning("data.gov.in mandi API connection failed — returning empty results")
+        logger.warning("data.gov.in mandi API connection failed — returning fallback")
         return []
     except requests.HTTPError as exc:
         logger.warning("data.gov.in mandi API HTTP error %s — returning empty results", exc)

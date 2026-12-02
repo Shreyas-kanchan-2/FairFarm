@@ -7,10 +7,17 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Header, HTTPException, Query, status
+from pydantic import BaseModel, Field
 import re
 from app.services.mandi_service import fetch_mandi_prices
+from app.services.enam_central_service import (
+    get_all_enam_records,
+    query_enam_for_crops,
+    query_enam_for_crops_with_meta,
+    get_enam_metadata,
+    sync_enam_data,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +36,23 @@ _AGMARKNET_CACHE: Dict[str, Any] = {"timestamp": 0.0, "records": []}
 _WEATHER_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 AGMARKNET_TTL_SECONDS = 900  # 15 minutes
 WEATHER_TTL_SECONDS = 1800  # 30 minutes
+
+
+@router.get("/mandi", summary="Direct e-NAM / data.gov.in mandi lookup")
+def get_mandi_prices(
+    state: str | None = Query(default=None, example="Karnataka"),
+    district: str | None = Query(default=None, example="Bengaluru"),
+    commodity: str | None = Query(default=None, example="Tomato"),
+    limit: int = Query(default=50, ge=1, le=500),
+):
+    """Retrieve raw mandi prices directly from data.gov.in / e-NAM service."""
+    records = fetch_mandi_prices(
+        state=state,
+        district=district,
+        commodity=commodity,
+        limit=limit,
+    )
+    return {"count": len(records), "records": records}
 
 
 COMMODITY_PROFILES: Dict[str, Dict[str, Any]] = {
@@ -212,14 +236,14 @@ MANDI_DATA: List[Dict[str, Any]] = [
 
 
 class ChatRequest(BaseModel):
-    query: str
+    query: str = Field(..., min_length=1, max_length=500)
     mode: Optional[str] = "current"  # "current" | "forecast"
     context: Optional[Dict[str, Any]] = None
 
 
 async def _fetch_live_agmarknet(commodity: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Fetch live daily mandi prices from data.gov.in Agmarknet if API key is set."""
-    api_key = settings.DATA_GOV_IN_API_KEY
+    """Fetch live daily mandi prices from data.gov.in Agmarknet / e-NAM if API key is set."""
+    api_key = settings.mandi_api_key
     if not api_key or api_key in ("", "your-data-gov-in-api-key"):
         return []
 
@@ -648,61 +672,90 @@ async def build_realtime_forecast(
     }
 
 
-@router.get("/current", summary="Get current agricultural mandi prices")
+@router.get("/current", summary="Get comprehensive eNAM and APMC mandi prices")
 async def get_current_prices(
     state: Optional[str] = Query(None, description="State filter"),
-    search: Optional[str] = Query(None, description="Search term"),
+    district: Optional[str] = Query(None, description="District filter"),
+    market: Optional[str] = Query(None, description="Market/mandi filter"),
+    category: Optional[str] = Query(None, description="Category filter"),
+    search: Optional[str] = Query(None, description="Search term across crops, mandis, varieties"),
+    min_price: Optional[float] = Query(None, ge=0, description="Minimum price filter"),
+    max_price: Optional[float] = Query(None, ge=0, description="Maximum price filter"),
+    sort_by: Optional[str] = Query(
+        "commodity",
+        description="Sort by: commodity, modal_price, min_price, max_price, arrival_date, market",
+    ),
+    sort_order: Optional[str] = Query("asc", description="Sort order: asc or desc"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(50, ge=1, le=500, description="Page size"),
 ):
-    """Retrieve live APMC benchmark prices across Indian mandis."""
-    today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    results = [{**r, "arrival_date": today_str} for r in MANDI_DATA]
+    """Retrieve full dynamic crop and mandi prices across India from central eNAM service.
 
-    # Enrich with live Agmarknet records if configured
-    live_records = await _fetch_live_agmarknet()
-    if live_records:
-        for idx, rec in enumerate(live_records[:20]):
-            try:
-                modal_q = float(rec.get("modal_price", 0))
-                min_q = float(rec.get("min_price", modal_q))
-                max_q = float(rec.get("max_price", modal_q))
-                if modal_q <= 0:
-                    continue
-                scale = 100.0 if modal_q > 200 else 1.0
-                results.insert(
-                    idx,
-                    {
-                        "id": f"agm-{idx}-{rec.get('market', 'mandi')}",
-                        "commodity": rec.get("commodity", "Produce"),
-                        "variety": rec.get("variety", "Standard"),
-                        "category": "vegetables",
-                        "state": rec.get("state", "India"),
-                        "district": rec.get("district", ""),
-                        "market_name": f"{rec.get('market', 'APMC')} (Live Agmarknet)",
-                        "min_price": round(min_q / scale, 1),
-                        "max_price": round(max_q / scale, 1),
-                        "modal_price": round(modal_q / scale, 1),
-                        "unit": "kg",
-                        "daily_change_percent": 0.0,
-                        "arrivals_quintal": 1000,
-                        "arrival_date": today_str,
-                        "trend": "stable",
-                    },
-                )
-            except (TypeError, ValueError):
-                continue
+    Supports pagination, filtering by state/district/market/category/price, search, and sorting.
+    Never fabricates sample prices when the eNAM store has synced or is unavailable.
+    """
+    res = get_all_enam_records(
+        search=search,
+        state=state,
+        district=district,
+        market=market,
+        category=category,
+        min_price=min_price,
+        max_price=max_price,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        page=page,
+        page_size=page_size,
+    )
 
-    if state and state.lower() != "all":
-        results = [r for r in results if r["state"].lower() == state.lower()]
-    if search:
-        q = search.lower()
-        results = [
-            r
-            for r in results
-            if q in r["commodity"].lower()
-            or q in r["market_name"].lower()
-            or q in r["state"].lower()
-        ]
-    return results
+    meta = get_enam_metadata()
+    if meta.get("total_records", 0) > 0:
+        return res
+
+    # Central eNAM store has zero records (both live API and disk cache unavailable)
+    return {
+        "records": [],
+        "total_records": 0,
+        "total_pages": 1,
+        "current_page": 1,
+        "page_size": page_size,
+        "markets_covered": 0,
+        "commodities_covered": 0,
+        "last_sync_time": res.get("last_sync_time"),
+        "source_updated_date": res.get("source_updated_date"),
+        "source": "eNAM",
+        "is_live": False,
+        "is_stale": True,
+        "sync_error": res.get("sync_error")
+        or "e-NAM market data is temporarily unavailable. Please try refreshing shortly.",
+    }
+
+
+@router.get("/metadata", summary="Get eNAM metadata for dropdowns and counts")
+def get_prices_metadata(
+    state: Optional[str] = Query(None, description="Optional state for cascading districts & markets"),
+    district: Optional[str] = Query(None, description="Optional district for cascading markets"),
+):
+    """Retrieve total crops, states, cascading districts/markets, and sync status for UI filters."""
+    return get_enam_metadata(state=state, district=district)
+
+
+@router.post("/sync", summary="Trigger manual eNAM data refresh")
+def trigger_enam_sync(
+    max_pages: int = Query(20, ge=1, le=50),
+    authorization: Optional[str] = Header(default=None),
+):
+    """Trigger rate-limited eNAM synchronization from data.gov.in.
+
+    Requires a session Authorization header and enforces a 60-second cooldown
+    between forced refreshes to prevent upstream API abuse.
+    """
+    if not authorization or not authorization.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to trigger e-NAM refresh.",
+        )
+    return sync_enam_data(force=True, max_pages=max_pages, respect_cooldown=True)
 
 
 @router.get("/forecast", summary="Get real-time price predictions & history for a commodity")
@@ -766,46 +819,470 @@ async def get_all_crop_forecasts(
     return summaries
 
 
+_LOCATION_ALIASES: Dict[str, str] = {
+    "bangalore": "Bengaluru",
+    "kerala": "Keralam",
+    "mysore": "Mysuru",
+    "belgaum": "Belagavi",
+    "gulbarga": "Kalaburagi",
+    "shimoga": "Shivamogga",
+    "mangalore": "Mangaluru",
+    "pondicherry": "Puducherry",
+    "orissa": "Odisha",
+    "uttaranchal": "Uttarakhand",
+}
+
+_CROP_ALIASES: Dict[str, str] = {
+    "green chilli": "Green Chilli", "green chillies": "Green Chilli",
+    "red chilli": "Dry Chillies", "dry chilli": "Dry Chillies",
+    "basmati rice": "Basmati Rice", "ladies finger": "Bhindi(Ladies Finger)",
+    "lady finger": "Bhindi(Ladies Finger)", "bitter gourd": "Bitter gourd",
+    "bottle gourd": "Bottle gourd", "ridge gourd": "Ridgeguard(Tori)",
+    "snake gourd": "Snakeguard", "cluster beans": "Cluster beans",
+    "green peas": "Peas Wet", "sweet corn": "Sweet Corn",
+    "baby corn": "Baby Corn", "black pepper": "Black pepper",
+    "bengal gram": "Bengal Gram(Gram)(Whole)", "black gram": "Black Gram(Urd Beans)(Whole)",
+    "green gram": "Green Gram(Moong)(Whole)", "red gram": "Arhar(Tur/Red Gram)(Whole)",
+    "tomatoes": "Tomato", "tomato": "Tomato",
+    "onions": "Onion", "onion": "Onion",
+    "potatoes": "Potato", "potato": "Potato",
+    "chillies": "Green Chilli", "chilli": "Green Chilli", "chili": "Green Chilli",
+    "bhindi": "Bhindi(Ladies Finger)", "okra": "Bhindi(Ladies Finger)",
+    "brinjal": "Brinjal", "eggplant": "Brinjal",
+    "cauliflower": "Cauliflower", "cabbage": "Cabbage", "capsicum": "Capsicum",
+    "carrot": "Carrot", "carrots": "Carrot", "radish": "Raddish", "beetroot": "Beetroot",
+    "cucumber": "Cucumbar(Kheera)", "pumpkin": "Pumpkin", "drumstick": "Drumstick",
+    "wheat": "Wheat", "gehun": "Wheat",
+    "rice": "Rice", "chawal": "Rice", "paddy": "Paddy(Dhan)(Common)",
+    "maize": "Maize", "makka": "Maize", "corn": "Maize",
+    "bajra": "Bajra(Pearl Millet/Cumbu)", "jowar": "Jowar(Sorghum)", "ragi": "Ragi(Finger Millet)",
+    "barley": "Barley(Jau)",
+    "soybean": "Soyabean", "soya": "Soyabean", "soyabean": "Soyabean",
+    "mustard": "Mustard", "sarson": "Mustard",
+    "groundnut": "Groundnut", "peanut": "Groundnut",
+    "ginger": "Ginger(Green)", "adrak": "Ginger(Green)",
+    "garlic": "Garlic", "lahsun": "Garlic",
+    "turmeric": "Turmeric", "haldi": "Turmeric",
+    "coriander": "Coriander(Leaves)", "cumin": "Cummin Seed(Jeera)", "jeera": "Cummin Seed(Jeera)",
+    "cotton": "Cotton", "kapaas": "Cotton",
+    "coconut": "Coconut", "amla": "Amla(Nelli Kai)",
+    "apples": "Apple", "apple": "Apple", "seb": "Apple",
+    "bananas": "Banana", "banana": "Banana", "kela": "Banana",
+    "mangoes": "Mango", "mango": "Mango", "aam": "Mango",
+    "grapes": "Grapes", "papaya": "Papaya", "pomegranate": "Pomegranate",
+    "guava": "Guava", "watermelon": "Water Melon", "pineapple": "Pine Apple",
+    "lemon": "Lemon", "lime": "Lime", "orange": "Orange",
+    "chana": "Bengal Gram(Gram)(Whole)", "moong": "Green Gram(Moong)(Whole)",
+    "urad": "Black Gram(Urd Beans)(Whole)", "tur": "Arhar(Tur/Red Gram)(Whole)",
+    "arhar": "Arhar(Tur/Red Gram)(Whole)", "masoor": "Lentil(Masur)(Whole)",
+}
+
+
+def _fmt_price(val: Any) -> str:
+    """Format INR/kg price or return 'N/A' when missing/zero."""
+    try:
+        num = float(val or 0)
+        return f"₹{num}" if num > 0 else "N/A"
+    except (TypeError, ValueError):
+        return "N/A"
+
+
+def _fmt_quintal(val: Any) -> str:
+    """Format INR/quintal price or return 'N/A' when missing/zero."""
+    try:
+        num = float(val or 0)
+        return f"₹{int(round(num)):,}" if num > 0 else "N/A"
+    except (TypeError, ValueError):
+        return "N/A"
+
+
+def _source_footer(is_live: bool, is_stale: bool, last_sync: Optional[str], arrival_dates: List[str]) -> str:
+    """Build transparent data-source, arrival date, sync timestamp, and unit footer."""
+    unique_dates = sorted({d for d in arrival_dates if d and d != "Unavailable"})
+    date_str = ", ".join(unique_dates[:3]) + ("..." if len(unique_dates) > 3 else "") if unique_dates else "Unavailable"
+    if is_live and not is_stale:
+        sync_label = f"Live e-NAM Sync: {last_sync or 'Current'}"
+    else:
+        sync_label = f"⚠️ Cached e-NAM Snapshot ({last_sync or 'Earlier'}) — live refresh pending"
+    return (
+        f"• **Data Source:** eNAM | **Market Arrival Date:** {date_str}\n"
+        f"• **Sync Status:** {sync_label}\n"
+        f"• **Price Unit:** ₹ INR/kg (converted from eNAM Rs./Quintal ÷ 100)"
+    )
+
+
+def _detect_locations_and_crops(q: str, ctx: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], Optional[str], List[str]]:
+    """Detect state, district, market, and requested crop names from natural query."""
+    from app.services.enam_central_service import _CENTRAL_STORE, _STORE_LOCK
+
+    with _STORE_LOCK:
+        all_states = list(_CENTRAL_STORE.get("all_states", []))
+        all_districts = list(_CENTRAL_STORE.get("all_districts", []))
+        all_markets = list(_CENTRAL_STORE.get("all_markets", []))
+        all_commodities = list(_CENTRAL_STORE.get("all_commodities", []))
+
+    q_norm = q
+    for alias_loc, std_loc in _LOCATION_ALIASES.items():
+        q_norm = re.sub(r"\b" + re.escape(alias_loc) + r"\b", std_loc.lower(), q_norm)
+
+    detected_state: Optional[str] = None
+    for s in sorted(all_states, key=len, reverse=True):
+        if re.search(r"\b" + re.escape(s.lower()) + r"\b", q_norm):
+            detected_state = s
+            break
+
+    detected_district: Optional[str] = None
+    for d in sorted(all_districts, key=len, reverse=True):
+        if len(d) >= 3 and re.search(r"\b" + re.escape(d.lower()) + r"\b", q_norm):
+            detected_district = d
+            break
+
+    detected_market: Optional[str] = None
+    for m in sorted(all_markets, key=len, reverse=True):
+        m_low = m.lower().strip()
+        # Match full market name or stripped APMC/Market prefix if >= 4 chars
+        m_base = re.sub(r"\b(apmc|market|mandi|yard|krishi|upaj)\b", "", m_low).strip()
+        if len(m_low) >= 4 and m_low in q_norm:
+            detected_market = m
+            break
+        if len(m_base) >= 4 and re.search(r"\b" + re.escape(m_base) + r"\b", q_norm):
+            detected_market = m_base
+            break
+
+    # Extract crops via aliases (longest keys first) and dynamic eNAM catalog
+    detected_crops: List[str] = []
+    for alias in sorted(_CROP_ALIASES.keys(), key=len, reverse=True):
+        if re.search(r"\b" + re.escape(alias) + r"\b", q_norm):
+            std_name = _CROP_ALIASES[alias]
+            if std_name not in detected_crops:
+                detected_crops.append(std_name)
+
+    # Scan dynamic eNAM commodities for any crops not already matched
+    for c in sorted(all_commodities, key=len, reverse=True):
+        c_low = c.lower().strip()
+        c_clean = re.sub(r"\([^)]*\)", "", c_low).strip()
+        matched_token = None
+        if len(c_low) >= 3 and re.search(r"\b" + re.escape(c_low) + r"\b", q_norm):
+            matched_token = c
+        elif len(c_clean) >= 3 and re.search(r"\b" + re.escape(c_clean) + r"\b", q_norm):
+            matched_token = c
+
+        if matched_token:
+            # Skip if already represented by an alias/crop of the same root word
+            root = c_clean.split()[0] if c_clean else c_low
+            already_covered = any(
+                root in existing.lower() or existing.lower() in c_low
+                for existing in detected_crops
+            )
+            if not already_covered:
+                detected_crops.append(matched_token)
+
+    # Extract unknown crop names from natural-language phrasing (e.g. "price of dragon fruit")
+    if not detected_crops:
+        match_phrase = re.search(
+            r"(?:price|prices|rate|rates|cost|mandi|selling)\s+(?:of|for)\s+([a-zA-Z\s]+?)(?:\s+in|\s+at|\s+today|\s+now|\s+across|\?|$)",
+            q_norm,
+        )
+        if match_phrase:
+            cand = match_phrase.group(1).strip()
+            stop_words = {"the", "this", "my", "all", "our", "a", "an", "crops", "crop", "commodities"}
+            if cand and cand not in stop_words:
+                detected_crops.append(cand.title())
+
+    # Context fallback only when query is generic and mentions no specific crop
+    if (
+        not detected_crops
+        and not re.search(r"(?:price|prices|rate|rates|mandi|cost)\s+(?:of|for)", q_norm)
+        and ctx.get("commodity")
+    ):
+        detected_crops = [str(ctx["commodity"])]
+
+    return detected_state, detected_district, detected_market, detected_crops
+
+
 @router.post("/chat", summary="SVS – Smart Value System AI Price Chatbot")
 async def ask_price_chatbot(payload: ChatRequest):
-    """Interactive AI Advisor answering mandi rate and live forecast questions."""
-    q = payload.query.lower()
-    crop = payload.context.get("commodity", "Tomato") if payload.context else "Tomato"
-    fc = await build_realtime_forecast(crop)
-    dir_word = "INCREASE" if fc["direction"] == "increase" else "DECREASE" if fc["direction"] == "decrease" else "stay STABLE"
+    """Interactive AI Advisor answering mandi rate and live forecast questions.
 
-    if any(w in q for w in ("sell", "harvest", "timing", "wait", "hold")):
-        response = (
-            f"For {crop}, today's rate is ₹{fc['current_price']}/kg (up/down from ₹{fc['last_week_price']}/kg last week). "
-            f"Our forecast shows prices will {dir_word} to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%) in 15 days. "
-            f"{fc['farmer_advisory']}"
+    Connected directly to the centralized eNAM service containing real-time
+    prices across ALL agricultural commodities nationwide.
+    """
+    q = re.sub(r"[\x00-\x1f\x7f]", " ", payload.query).lower().strip()
+    ctx = payload.context or {}
+    role = str(ctx.get("role", "farmer")).lower()
+    mode = str(payload.mode or ctx.get("mode") or "current").lower()
+
+    detected_state, detected_district, detected_market, detected_crops = _detect_locations_and_crops(q, ctx)
+
+    # 1. Handle paginated ALL crops query (e.g. "Show me all available crop prices", "all crops page 2")
+    is_all_crops_query = (
+        ("all" in q and any(w in q for w in ("crop", "crops", "price", "prices", "commodity", "commodities", "mandi", "mandis", "rate", "rates")))
+        or any(phrase in q for phrase in ("every crop", "show all", "list all", "complete list", "all available", "next page"))
+    )
+    if is_all_crops_query and (not detected_crops or "all" in q):
+        page_match = re.search(r"page\s*(\d+)", q)
+        req_page = max(1, int(page_match.group(1))) if page_match else 1
+        top_enam = get_all_enam_records(
+            state=detected_state,
+            district=detected_district,
+            market=detected_market,
+            page=req_page,
+            page_size=12,
         )
-    elif any(w in q for w in ("previous", "history", "past", "yesterday", "last week")):
-        response = (
-            f"Previous prices for {crop}: 30 days ago ₹{fc['last_month_price']}/kg, "
-            f"1 week ago ₹{fc['last_week_price']}/kg, yesterday ₹{fc['yesterday_price']}/kg, "
-            f"and today ₹{fc['current_price']}/kg."
+        recs = top_enam.get("records", [])
+        total_crops = top_enam.get("commodities_covered", 0)
+        total_records = top_enam.get("total_records", 0)
+        total_pages = top_enam.get("total_pages", 1)
+        curr_page = top_enam.get("current_page", 1)
+
+        if not recs:
+            return {
+                "response": (
+                    "e-NAM crop price data is currently unavailable or no records match your location filter. "
+                    "Please try refreshing the **Current Price** page or broadening your query."
+                ),
+                "commodity": "All",
+                "mode": "current",
+                "role": role,
+            }
+
+        table_lines = [
+            f"🌾 **e-NAM National Crop Price Board — Page {curr_page} of {total_pages}** ({total_records:,} records across {total_crops} commodities):",
+            "",
+            "| Commodity | Mandi | Location | Min | Modal | Max | Arrival Date |",
+            "|---|---|---|---:|---:|---:|---|",
+        ]
+        for r in recs:
+            loc = f"{r['district']}, {r['state']}" if r.get("district") else r.get("state", "")
+            table_lines.append(
+                f"| **{r['commodity']}** | {r['market_name']} | {loc} | {_fmt_price(r['min_price'])} | **{_fmt_price(r['modal_price'])}** | {_fmt_price(r['max_price'])} | {r['arrival_date']} |"
+            )
+        next_hint = (
+            f"Ask **'all crop prices page {curr_page + 1}'** for the next page, or open **Current Price** in the sidebar to filter all {total_crops} commodities."
+            if curr_page < total_pages
+            else f"End of list. Open **Current Price** in the sidebar to filter all {total_crops} commodities."
         )
-    elif any(w in q for w in ("mandi", "where", "highest")):
-        matching = [m for m in MANDI_DATA if crop.lower() in m["commodity"].lower()]
-        if matching:
-            top = max(matching, key=lambda x: x["modal_price"])
+        table_lines.extend([
+            "",
+            f"ℹ️ {next_hint}",
+            _source_footer(
+                top_enam.get("is_live", False),
+                top_enam.get("is_stale", False),
+                top_enam.get("last_sync_time"),
+                [r.get("arrival_date", "") for r in recs],
+            ),
+        ])
+        return {
+            "response": "\n".join(table_lines),
+            "commodity": "All",
+            "mode": "current",
+            "role": role,
+        }
+
+    # 2. Handle forecast / predictive / historical queries
+    is_forecast_query = (
+        mode == "forecast"
+        or any(
+            w in q
+            for w in (
+                "forecast", "future", "predict", "next month", "next week",
+                "tomorrow", "will price", "going to", "expect", "increase",
+                "decrease", "15 day", "30 day", "60 day", "7 day", "sell now or wait",
+                "harvest", "timing", "previous", "history", "past", "yesterday", "last week",
+            )
+        )
+    )
+
+    primary_crop = detected_crops[0] if detected_crops else "Tomato"
+
+    if is_forecast_query:
+        fc = await build_realtime_forecast(primary_crop)
+        dir_word = "INCREASE" if fc["direction"] == "increase" else "DECREASE" if fc["direction"] == "decrease" else "stay STABLE"
+
+        if any(w in q for w in ("sell", "harvest", "timing", "wait", "hold")):
             response = (
-                f"Highest benchmark for {crop} is {top['market_name']} ({top['state']}) at ₹{top['modal_price']}/kg. "
-                "Selling directly on FairFarm bypasses the 6–8% mandi arhatiya commission."
+                f"For **{primary_crop}**, today's benchmark is ₹{fc['current_price']}/kg (compared to ₹{fc['last_week_price']}/kg last week). "
+                f"Our forecast shows prices will **{dir_word}** to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%) over 15 days.\n\n"
+                f"🌾 **Farmer Advisory:** {fc['farmer_advisory']}\n\n"
+                "⚠️ *Forecasts are model-based estimates, not guaranteed prices.*"
+            )
+        elif any(w in q for w in ("previous", "history", "past", "yesterday", "last week")):
+            response = (
+                f"📊 **Historical Benchmark Prices for {primary_crop}:**\n"
+                f"• 30 days ago: ₹{fc['last_month_price']}/kg\n"
+                f"• 1 week ago: ₹{fc['last_week_price']}/kg\n"
+                f"• Yesterday: ₹{fc['yesterday_price']}/kg\n"
+                f"• Today's modal rate: **₹{fc['current_price']}/kg**\n\n"
+                f"Source: {fc['data_source']}"
+            )
+        elif any(w in q for w in ("increase", "decrease", "will price", "future", "forecast", "outlook", "trend")):
+            response = (
+                f"📈 **{primary_crop} Price Outlook:**\n"
+                f"Current benchmark is ₹{fc['current_price']}/kg. Prices are projected to **{dir_word}** to "
+                f"₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%) over the next 15 days.\n\n"
+                f"Key driver: {fc['seasonal_drivers'][0] if fc['seasonal_drivers'] else 'Seasonal mandi arrival flows'}.\n\n"
+                f"🌾 {fc['farmer_advisory']}\n\n"
+                "⚠️ *Forecasts are model-based estimates, not guaranteed prices.*"
             )
         else:
-            response = f"Current benchmark for {crop} is ₹{fc['current_price']}/kg across {fc['region']}."
-    else:
+            response = (
+                f"Real-time {primary_crop} update ({fc['data_source']}): Today ₹{fc['current_price']}/kg "
+                f"(was ₹{fc['yesterday_price']}/kg yesterday, ₹{fc['last_week_price']}/kg 1 week ago). "
+                f"15-day outlook: expected to **{dir_word}** to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%)."
+            )
+        return {
+            "response": response,
+            "commodity": primary_crop,
+            "mode": "forecast",
+            "role": role,
+        }
+
+    # 3. Handle Live e-NAM Current Price Queries
+    if not detected_crops:
+        return {
+            "response": (
+                "Namaste! 🌾 Which crop or market would you like to check? "
+                "You can ask about any crop (e.g. *Tomato*, *Onion*, *Wheat*, *Maize*, *Ginger*, *Arecanut*), "
+                "include a state or mandi (e.g. *'Tomato price in Karnataka'* or *'Bengaluru market'*), "
+                "or ask *'Show me all available crop prices'*."
+            ),
+            "commodity": "Unknown",
+            "mode": "current",
+            "role": role,
+        }
+
+    # Query centralized eNAM store for the requested crop(s) and location filters
+    query_meta = query_enam_for_crops_with_meta(
+        detected_crops,
+        state=detected_state,
+        district=detected_district,
+        market=detected_market,
+        limit=15,
+    )
+    crop_results = query_meta["results"]
+    crop_totals = query_meta["totals"]
+    is_live = query_meta["is_live"]
+    is_stale = query_meta["is_stale"]
+    last_sync = query_meta["last_sync_time"]
+
+    if query_meta["total_store_records"] == 0:
+        return {
+            "response": (
+                "e-NAM market price data is currently unavailable because the upstream data service could not be reached "
+                "and no cached snapshot is present. Please try refreshing in a moment."
+            ),
+            "commodity": ", ".join(detected_crops),
+            "mode": "current",
+            "role": role,
+        }
+
+    total_found = sum(len(v) for v in crop_results.values())
+    loc_parts = [p for p in [detected_market or detected_district, detected_state] if p]
+    loc_msg = f" in {', '.join(loc_parts)}" if loc_parts else ""
+
+    if total_found == 0:
+        crop_names = ", ".join(detected_crops)
+        return {
+            "response": (
+                f"I couldn't find a current eNAM market-price record for **{crop_names}**{loc_msg}. "
+                "Please try another crop or market."
+            ),
+            "commodity": crop_names,
+            "mode": "current",
+            "role": role,
+        }
+
+    # 3a. Multi-crop query response (returns ONLY requested crops)
+    if len(detected_crops) > 1:
+        sections: List[str] = [f"🌾 **Current e-NAM Prices for Requested Crops{loc_msg}:**\n"]
+        all_dates: List[str] = []
+        for c_name in detected_crops:
+            recs = crop_results.get(c_name, [])
+            if not recs:
+                sections.append(f"### {c_name}\n*I couldn't find an active eNAM record for {c_name}{loc_msg}.*\n")
+                continue
+
+            sections.append(f"### {c_name} ({crop_totals.get(c_name, len(recs))} mandis)")
+            sections.append("| Mandi | Location | Min | Modal | Max | Arrival Date |")
+            sections.append("|---|---|---:|---:|---:|---|")
+            for r in recs[:5]:
+                loc = f"{r['district']}, {r['state']}" if r.get("district") else r.get("state", "")
+                all_dates.append(r.get("arrival_date", ""))
+                sections.append(
+                    f"| {r['market_name']} | {loc} | {_fmt_price(r['min_price'])} | **{_fmt_price(r['modal_price'])}** | {_fmt_price(r['max_price'])} | {r['arrival_date']} |"
+                )
+            sections.append("")
+
+        sections.extend([
+            "💡 **Farmer Profit Note:** Compare net earnings after transport costs and 6–8% APMC commissions—direct FairFarm buyer offers often yield higher take-home income.",
+            _source_footer(is_live, is_stale, last_sync, all_dates),
+        ])
+        return {
+            "response": "\n".join(sections),
+            "commodity": ", ".join(detected_crops),
+            "mode": "current",
+            "role": role,
+        }
+
+    # 3b. Single-crop query response
+    single_crop = detected_crops[0]
+    records = crop_results[single_crop]
+    total_matched = crop_totals.get(single_crop, len(records))
+
+    valid_modal = [r for r in records if (r.get("modal_price") or 0) > 0] or records
+    valid_min = [r for r in records if (r.get("min_price") or 0) > 0] or records
+    valid_max = [r for r in records if (r.get("max_price") or 0) > 0] or records
+
+    top_modal = max(valid_modal, key=lambda x: x.get("modal_price", 0))
+    low_modal = min(valid_modal, key=lambda x: x.get("modal_price", 0))
+    top_min = max(valid_min, key=lambda x: x.get("min_price", 0))
+    top_max = max(valid_max, key=lambda x: x.get("max_price", 0))
+
+    if any(w in q for w in ("lowest", "cheapest", "where to buy")):
+        loc = f"{low_modal['district']}, {low_modal['state']}" if low_modal.get("district") else low_modal.get("state", "")
         response = (
-            f"Real-time {crop} update ({fc['data_source']}): Today ₹{fc['current_price']}/kg "
-            f"(was ₹{fc['yesterday_price']}/kg yesterday, ₹{fc['last_week_price']}/kg 1 week ago). "
-            f"15-day outlook: expected to {dir_word} to ₹{fc['forecast_15d']}/kg ({fc['change_percent_15d']:+.1f}%)."
+            f"📉 **Lowest Recorded e-NAM Rate for {single_crop}{loc_msg}:**\n\n"
+            f"**{low_modal['market_name']}** ({loc})\n"
+            f"• **Modal Price:** {_fmt_price(low_modal['modal_price'])}/kg ({_fmt_quintal(low_modal['modal_price_quintal'])}/quintal)\n"
+            f"• **Min / Max Price:** {_fmt_price(low_modal['min_price'])} – {_fmt_price(low_modal['max_price'])}/kg\n"
+            f"• **Variety / Grade:** {low_modal['variety']} ({low_modal['grade']})\n\n"
+            + _source_footer(is_live, is_stale, last_sync, [low_modal.get("arrival_date", "")])
         )
+    else:
+        # Show structured table + farmer-profit-oriented comparison (distinguishing Min, Max, Modal)
+        display_rows = records[:8]
+        header_title = (
+            f"🌾 **Best & Current {single_crop} Prices – eNAM{loc_msg}**"
+            if any(w in q for w in ("highest", "top", "best", "compare", "which mandi"))
+            else f"🌾 **Current {single_crop} Prices – eNAM{loc_msg}**"
+        )
+        lines = [
+            f"{header_title} (showing {len(display_rows)} of {total_matched} matching mandis)\n",
+            "| Mandi | State | Min Price | Max Price | Modal Price | Arrival Date |",
+            "|---|---|---:|---:|---:|---|",
+        ]
+        for r in display_rows:
+            loc = f"{r['district']}, {r['state']}" if r.get("district") else r.get("state", "")
+            lines.append(
+                f"| **{r['market_name']}** ({r.get('variety', 'Std')}) | {loc} | {_fmt_price(r['min_price'])}/kg | {_fmt_price(r['max_price'])}/kg | **{_fmt_price(r['modal_price'])}/kg** ({_fmt_quintal(r['modal_price_quintal'])}/q) | {r['arrival_date']} |"
+            )
+
+        lines.extend([
+            "",
+            "**Market Price Highlights (Distinguished by Metric):**",
+            f"• **Highest Modal Price:** {top_modal['market_name']} ({top_modal['state']}) — **{_fmt_price(top_modal['modal_price'])}/kg** ({_fmt_quintal(top_modal['modal_price_quintal'])}/q)",
+            f"• **Highest Maximum Price:** {top_max['market_name']} ({top_max['state']}) — **{_fmt_price(top_max['max_price'])}/kg** ({_fmt_quintal(top_max['max_price_quintal'])}/q)",
+            f"• **Highest Minimum Price:** {top_min['market_name']} ({top_min['state']}) — **{_fmt_price(top_min['min_price'])}/kg** ({_fmt_quintal(top_min['min_price_quintal'])}/q)",
+            "",
+            "💡 **Farmer Profit Advisory:** A higher modal or maximum price at a distant mandi does not guarantee higher net profit. Factor in transportation distance, mandi commissions (6–8%), unloading charges, produce grade/quality, and daily arrival conditions—and compare against direct farmgate offers on FairFarm.",
+            "",
+            _source_footer(is_live, is_stale, last_sync, [r.get("arrival_date", "") for r in display_rows]),
+        ])
+        response = "\n".join(lines)
 
     return {
         "response": response,
-        "commodity": commodity,
-        "mode": response_mode,
+        "commodity": single_crop,
+        "mode": "current",
         "role": role,
     }
