@@ -6,6 +6,8 @@ __pycache__/
 .env
 .env.local
 *.log
+*.db
+*.sqlite
 .vite/
 .pytest_cache/
 coverage/

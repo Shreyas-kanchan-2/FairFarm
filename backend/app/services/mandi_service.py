@@ -10,17 +10,22 @@ logger = logging.getLogger(__name__)
 _CACHE: dict[str, tuple[float, list[dict]]] = {}
 _TTL_SECONDS = 3600  # 1 hour cache
 
+_STATE_OGD_ALIASES = {
+    "kerala": "Keralam",
+    "orissa": "Odisha",
+    "delhi": "NCT of Delhi",
+    "pondicherry": "Puducherry",
+    "chhattisgarh": "Chattisgarh",
+    "uttaranchal": "Uttarakhand",
+}
+
 
 def _title_case(value: str | None) -> str | None:
-    """Normalize a filter value to Title Case for data.gov.in compatibility.
-
-    The OGD API uses Title Case for state, district, and commodity fields
-    (e.g. 'Tomato', 'Karnataka', 'Bengaluru'). This ensures user queries
-    like 'tomato' or 'KARNATAKA' match correctly.
-    """
+    """Normalize a filter value to Title Case for data.gov.in compatibility."""
     if not value or not value.strip():
         return None
-    return value.strip().title()
+    cleaned = value.strip()
+    return _STATE_OGD_ALIASES.get(cleaned.lower(), cleaned.title())
 
 
 def fetch_mandi_prices(
@@ -29,12 +34,11 @@ def fetch_mandi_prices(
     commodity: str | None = None,
     limit: int = 50,
 ) -> list[dict]:
-    """Fetch live mandi prices from data.gov.in with caching and graceful fallback.
+    """Fetch live mandi prices from data.gov.in with caching, retries, and graceful fallback.
 
     Returns a list of price records, or an empty list if the API is
     unreachable, times out, or returns no data.
     """
-    # Normalize inputs to Title Case for OGD API compatibility
     state = _title_case(state)
     district = _title_case(district)
     commodity = _title_case(commodity)
@@ -48,8 +52,8 @@ def fetch_mandi_prices(
             return cached_rows
 
     api_key = (settings.mandi_api_key or "").strip()
-    if not api_key:
-        logger.warning("DATA_GOV_API_KEY is missing in .env — returning empty results")
+    if not api_key or api_key in ("your-data-gov-in-api-key", "your-api-key-here"):
+        logger.warning("DATA_GOV_API_KEY is missing in environment — returning empty results")
         return []
 
     params = {
@@ -64,32 +68,47 @@ def fetch_mandi_prices(
     if commodity:
         params["filters[commodity]"] = commodity
 
-    try:
-        response = requests.get(MANDI_API_URL, params=params, timeout=5)
-        response.raise_for_status()
-        raw_records = response.json().get("records", [])
-    except requests.Timeout:
-        logger.warning("data.gov.in mandi API timed out after 5s — returning fallback")
-        return []
-    except requests.ConnectionError:
-        logger.warning("data.gov.in mandi API connection failed — returning fallback")
-        return []
-    except requests.HTTPError as exc:
-        logger.warning("data.gov.in mandi API HTTP error %s — returning empty results", exc)
-        return []
-    except Exception as exc:
-        logger.warning("Unexpected error fetching mandi prices: %s — returning empty results", exc)
-        return []
+    raw_records = None
+    for attempt in range(2):
+        try:
+            response = requests.get(
+                MANDI_API_URL,
+                params=params,
+                headers={"User-Agent": "FairFarm-Backend/1.0"},
+                timeout=(6, 12),
+            )
+            if response.status_code == 429:
+                time.sleep(1.5)
+                continue
+            response.raise_for_status()
+            raw_records = response.json().get("records", [])
+            break
+        except requests.Timeout:
+            logger.warning("data.gov.in mandi API timed out (attempt %d)", attempt + 1)
+        except requests.ConnectionError:
+            logger.warning("data.gov.in mandi API connection failed (attempt %d)", attempt + 1)
+        except requests.HTTPError as exc:
+            logger.warning("data.gov.in mandi API HTTP error %s", exc)
+            break
+        except Exception as exc:
+            logger.warning("Unexpected error fetching mandi prices: %s", exc)
+            break
+        if attempt == 0:
+            time.sleep(0.8)
 
     if not raw_records:
-        logger.info("data.gov.in returned 0 records for query: state=%s, commodity=%s", state, commodity)
         return []
 
     formatted = []
     for row in raw_records:
-        min_q = float(row.get("min_price") or 0)
-        max_q = float(row.get("max_price") or 0)
-        modal_q = float(row.get("modal_price") or 0)
+        try:
+            min_q = float(row.get("min_price") or 0)
+            max_q = float(row.get("max_price") or 0)
+            modal_q = float(row.get("modal_price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if min_q <= 0 and max_q <= 0 and modal_q <= 0:
+            continue
 
         formatted.append({
             "state": row.get("state"),

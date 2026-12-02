@@ -41,13 +41,16 @@ class Settings(BaseSettings):
         default=None,
         description="Alias for DATA_GOV_API_KEY for live Agmarknet mandi prices",
     )
+    ENAM_SYNC_INTERVAL_SECONDS: int = Field(
+        default=3600,
+        description="Automatic background sync interval in seconds (default: 1 hour)",
+    )
 
     @property
     def mandi_api_key(self) -> Optional[str]:
         """Return whichever data.gov.in API key is configured."""
         return self.DATA_GOV_API_KEY or self.DATA_GOV_IN_API_KEY
-    
-	
+
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env", "../../.env"),
         env_file_encoding="utf-8",
@@ -60,14 +63,18 @@ class Settings(BaseSettings):
         default="http://localhost:5173,http://127.0.0.1:5173",
         description="Comma-separated list of allowed CORS origins",
     )
+    CORS_ORIGIN_REGEX: Optional[str] = Field(
+        default=r"https://.*\.vercel\.app",
+        description="Optional regex for allowed CORS origins (e.g. Vercel preview & production deployments)",
+    )
 
     @property
     def cors_origins_list(self) -> List[str]:
         """Return CORS origins as a trimmed list of strings."""
         if not self.CORS_ORIGINS:
-            return ["*"]
+            return []
         return [
-            origin.strip()
+            origin.strip().rstrip("/")
             for origin in self.CORS_ORIGINS.split(",")
             if origin.strip()
         ]

@@ -10,10 +10,11 @@ import {
   MandiPrice,
 } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -894,7 +895,7 @@ export const pricesApi = {
 
   syncEnam: async () => {
     try {
-      const res = await api.post('/api/prices/sync?max_pages=20');
+      const res = await api.post('/api/prices/sync?max_pages=30', undefined, { timeout: 60000 });
       return res.data;
     } catch (err: any) {
       return {

@@ -202,12 +202,7 @@ const TypingIndicator: React.FC = () => (
 // ─── Main Component ───────────────────────────────────────────────────────────
 export const SVSChatbot: React.FC = () => {
   const { role } = useAuth();
-
-  // ── Farmer-only access guard ──────────────────────────────────────────────
-  // SVS is exclusively available to farmers. Buyers and unauthenticated users
-  // must not see the chatbot on any page (Default Interface or Buyer Interface).
-  if (role !== 'farmer') return null;
-
+  const isFarmer = role === 'farmer';
   const userRole = 'farmer' as const;
 
   const [isOpen, setIsOpen] = useState(false);
@@ -234,6 +229,7 @@ export const SVSChatbot: React.FC = () => {
   }, [userRole, getWelcomes]);
 
   const [snapshots, setSnapshots] = useState<{ commodity: string; price: number; trend: string; change: number }[]>([]);
+  const [enamLiveStatus, setEnamLiveStatus] = useState<'live' | 'cached' | 'offline'>('cached');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -250,10 +246,17 @@ export const SVSChatbot: React.FC = () => {
     }
   }, [isOpen, isMinimized]);
 
-  // Load quick price snapshot on open — deduplicated by commodity
+  // Load quick price snapshot on open — deduplicated by commodity (Farmer only)
   useEffect(() => {
-    if (isOpen && snapshots.length === 0) {
+    if (isFarmer && isOpen && snapshots.length === 0) {
       pricesApi.getMandiPrices({ page_size: 100 }).then((res) => {
+        if (res?.is_live && !res?.is_stale) {
+          setEnamLiveStatus('live');
+        } else if (res?.records && res.records.length > 0) {
+          setEnamLiveStatus('cached');
+        } else {
+          setEnamLiveStatus('offline');
+        }
         const data = res?.records || (Array.isArray(res) ? res : []);
         if (Array.isArray(data) && data.length > 0) {
           // Deduplicate: keep one entry per commodity (highest modal price)
@@ -271,9 +274,11 @@ export const SVSChatbot: React.FC = () => {
           });
           setSnapshots(Array.from(seen.values()).slice(0, 3));
         }
-      }).catch(() => {});
+      }).catch(() => {
+        setEnamLiveStatus('offline');
+      });
     }
-  }, [isOpen, snapshots.length]);
+  }, [isFarmer, isOpen, snapshots.length]);
 
   // Stop pulse after 8s
   useEffect(() => {
@@ -366,6 +371,9 @@ export const SVSChatbot: React.FC = () => {
     // Don't reset messages — preserve history
   };
 
+  // Farmer-only access guard: Buyers and unauthenticated users must not see SVS.
+  if (!isFarmer) return null;
+
   if (!isOpen) {
     return (
       <div className="fixed bottom-6 left-6 z-50" id="svs-chatbot-launcher">
@@ -456,8 +464,26 @@ export const SVSChatbot: React.FC = () => {
                 SVS – Smart Value Assistant
               </h3>
               <span className="flex items-center gap-1 flex-shrink-0">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[10px] text-emerald-400 font-semibold">Live</span>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    enamLiveStatus === 'live'
+                      ? 'bg-emerald-400 animate-pulse'
+                      : enamLiveStatus === 'cached'
+                      ? 'bg-amber-400'
+                      : 'bg-rose-400'
+                  }`}
+                />
+                <span
+                  className={`text-[10px] font-semibold ${
+                    enamLiveStatus === 'live'
+                      ? 'text-emerald-400'
+                      : enamLiveStatus === 'cached'
+                      ? 'text-amber-300'
+                      : 'text-rose-300'
+                  }`}
+                >
+                  {enamLiveStatus === 'live' ? 'Live' : enamLiveStatus === 'cached' ? 'Cached' : 'Offline'}
+                </span>
               </span>
             </div>
             <p className="text-[11px] text-forest-300 mt-0.5 truncate">
