@@ -22,8 +22,10 @@ import { pricesApi } from '../api/client';
 import { MANDI_PRICES_DATA, ALL_CROP_CATALOG } from '../api/priceData';
 import { PriceForecast, PriceChatMessage, CropForecastSummary } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 
 export const FuturePricePage: React.FC = () => {
+  const { t } = useLanguage();
   const { role } = useAuth();
 
   const [selectedCommodity, setSelectedCommodity] = useState('Tomato');
@@ -229,7 +231,7 @@ export const FuturePricePage: React.FC = () => {
               Real-Time Market Intelligence & Price Forecast
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white">
-              Estimated Future Price Predictions
+              {t('navEstimatedFuturePrice')}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-forest-200 max-w-2xl">
               Live crop rates, previous price history, and 7 to 60-day increase/decrease projections powered by real-time mandi arrivals and regional weather signals.

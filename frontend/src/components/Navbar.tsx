@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sprout,
-  Mic,
   Languages,
   Menu,
   X,
@@ -21,13 +20,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { Language } from '../types';
-import { VoiceAssistantModal } from './VoiceAssistantModal';
 
 export const Navbar: React.FC = () => {
   const { user, role, logout } = useAuth();
   const { language, setLanguage, t } = useLanguage();
   const location = useLocation();
-  const [isVoiceOpen, setIsVoiceOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Close sidebar on location change or Escape key
@@ -123,15 +120,6 @@ export const Navbar: React.FC = () => {
                 </select>
               </div>
 
-              {/* Voice AI Button */}
-              <button
-                onClick={() => setIsVoiceOpen(true)}
-                className="flex items-center gap-1.5 rounded-lg bg-forest-800 px-3 py-1.5 text-xs font-semibold text-cream-100 hover:bg-forest-700 hover:text-white transition shadow-xs border border-forest-700 cursor-pointer"
-                title={t('voiceAssistant')}
-              >
-                <Mic className="h-3.5 w-3.5 text-gold-400 animate-pulse" />
-                <span className="hidden sm:inline">{t('voiceAi')}</span>
-              </button>
 
               {/* User Profile Info */}
               {user ? (
@@ -495,8 +483,6 @@ export const Navbar: React.FC = () => {
         )}
       </aside>
 
-      {/* Voice Assistant Modal */}
-      <VoiceAssistantModal isOpen={isVoiceOpen} onClose={() => setIsVoiceOpen(false)} />
     </>
   );
 };

@@ -112,14 +112,13 @@ export const TransportHubPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-forest-700/80 px-3 py-1 text-xs font-semibold text-gold-300 mb-2 border border-forest-600">
-              <Truck className="h-3.5 w-3.5" /> Shared Logistics Hub
+              <Truck className="h-3.5 w-3.5" /> {t('sharedLogisticsHub')}
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white">
               {t('sharedTransportTitle')}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-forest-200 max-w-2xl leading-relaxed">
-              Combine smaller crop dispatches with neighboring farmers traveling to the same city mandi.
-              Cut individual vehicle hire tariffs by up to 50% using Haversine route matching.
+              {t('sharedTransportSubtitle')}
             </p>
           </div>
 
@@ -127,7 +126,7 @@ export const TransportHubPage: React.FC = () => {
             onClick={() => setShowCreateForm(!showCreateForm)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-gold-500 px-4 py-2.5 text-xs sm:text-sm font-bold text-forest-950 shadow-xs hover:bg-gold-400 transition self-start sm:self-auto"
           >
-            <Plus className="h-4 w-4" /> {showCreateForm ? 'Close Form' : t('createTransportReq')}
+            <Plus className="h-4 w-4" /> {showCreateForm ? t('closeForm') : t('createTransportReq')}
           </button>
         </div>
       </div>
@@ -303,11 +302,11 @@ export const TransportHubPage: React.FC = () => {
           </div>
 
           {isLoading ? (
-            <div className="py-12 text-center text-forest-700">Loading transport routes...</div>
+            <div className="py-12 text-center text-forest-700">{t('loadingTransportRoutes')}</div>
           ) : requests.length === 0 ? (
             <div className="rounded-2xl bg-white border border-cream-200 p-8 text-center text-forest-700">
               <Truck className="mx-auto h-10 w-10 text-forest-400 mb-2" />
-              <p className="text-sm font-semibold text-forest-900">No transport requests yet</p>
+              <p className="text-sm font-semibold text-forest-900">{t('noTransportYet')}</p>
               <p className="text-xs text-forest-600 mt-0.5">
                 Post your delivery route above to discover nearby farmers heading along the same corridor.
               </p>

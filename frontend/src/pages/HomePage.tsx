@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   TrendingUp,
   Truck,
-  Mic,
+  Languages,
   ShieldCheck,
   ArrowRight,
   CheckCircle2,
@@ -227,16 +227,17 @@ export const HomePage: React.FC = () => {
               </p>
             </div>
 
-            {/* Pillar 3: Multilingual Voice AI */}
+            {/* Pillar 3: Language Access */}
             <div className="rounded-2xl bg-white p-7 border border-cream-200 shadow-xs hover:border-forest-400 transition">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-forest-100 text-forest-800 mb-5">
-                <Mic className="h-6 w-6" />
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-100 text-sky-900 mb-5">
+                <Languages className="h-6 w-6" />
               </div>
-              <h3 className="text-lg font-bold text-forest-950">{t('pillarVoiceTitle')}</h3>
+              <h3 className="text-lg font-bold text-forest-950">{t('tenLanguages')}</h3>
               <p className="mt-2 text-sm text-forest-700 leading-relaxed">
-                {t('pillarVoiceBody')}
+                English, Hindi, Kannada, Tamil, Telugu, Malayalam, Gujarati, Bengali, Marathi, and Punjabi.
               </p>
             </div>
+
           </div>
         </div>
       </section>

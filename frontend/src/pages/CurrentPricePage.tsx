@@ -24,8 +24,10 @@ import { pricesApi, MandiApiResponse, MandiMetadataResponse } from '../api/clien
 import { MandiPrice, PriceChatMessage } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { ChatFormattedMessage } from '../components/ChatFormattedMessage';
+import { useLanguage } from '../context/LanguageContext';
 
 export const CurrentPricePage: React.FC = () => {
+  const { t } = useLanguage();
   const { role, token } = useAuth();
   const isFarmer = role === 'farmer';
 
@@ -331,9 +333,7 @@ export const CurrentPricePage: React.FC = () => {
             <div className="inline-flex items-center gap-1.5 rounded-full bg-forest-700/80 px-3 py-1 text-xs font-semibold text-gold-300 mb-2 border border-forest-600">
               <Database className="h-3 w-3" /> Official e-NAM National Market Price Directory
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white">
-              All Agricultural Market Prices (e-NAM)
-            </h1>
+            <h1 className="text-2xl sm:text-3xl font-black text-white">{t('currentPricesHeading')}</h1>
             <p className="mt-1 text-xs sm:text-sm text-forest-200 max-w-2xl">
               Complete daily commodity rates across Indian wholesale APMC mandis powered by the National Agriculture Market (e-NAM).
             </p>
@@ -358,7 +358,7 @@ export const CurrentPricePage: React.FC = () => {
               to="/marketplace"
               className="inline-flex items-center gap-1.5 rounded-xl bg-forest-800 px-4 py-2 text-xs sm:text-sm font-semibold text-cream-100 hover:bg-forest-700 transition border border-forest-700"
             >
-              <ShoppingBag className="h-4 w-4" /> Marketplace
+              <ShoppingBag className="h-4 w-4" /> {t('navMarketplace')}
             </Link>
           </div>
         </div>

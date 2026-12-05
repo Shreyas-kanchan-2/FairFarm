@@ -1,8 +1,6 @@
 import React from 'react';
 import { NetProfitResult, Offer } from '../types';
-import { TrendingUp, Truck, AlertTriangle, CheckCircle, Percent, ArrowRight, Volume2 } from 'lucide-react';
-import { speakVoiceAI } from '../api/client';
-import { useLanguage } from '../context/LanguageContext';
+import { TrendingUp, Truck, AlertTriangle, CheckCircle, Percent, ArrowRight } from 'lucide-react';
 
 interface NetProfitBreakdownProps {
   result: NetProfitResult;
@@ -19,12 +17,6 @@ export const NetProfitBreakdown: React.FC<NetProfitBreakdownProps> = ({
   onReject,
   isProcessing = false,
 }) => {
-  const { language } = useLanguage();
-
-  const handleReadAloud = () => {
-    speakVoiceAI(result.explanation, language);
-  };
-
   const isRank1 = result.rank === 1;
 
   return (
@@ -130,14 +122,6 @@ export const NetProfitBreakdown: React.FC<NetProfitBreakdownProps> = ({
           <strong className="text-forest-950 font-semibold">NetProfit Analysis: </strong>
           {result.explanation}
         </p>
-        <button
-          type="button"
-          onClick={handleReadAloud}
-          title="Read aloud using Voice AI"
-          className="rounded-lg p-1.5 text-forest-700 hover:bg-cream-200 hover:text-forest-900 transition"
-        >
-          <Volume2 className="h-4 w-4" />
-        </button>
       </div>
 
       {/* Action Buttons for Farmer */}

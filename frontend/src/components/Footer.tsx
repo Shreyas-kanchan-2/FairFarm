@@ -41,7 +41,6 @@ export const Footer: React.FC = () => {
             <ul className="space-y-2 text-sm text-forest-200">
               <li>{t('netProfitMatch')}</li>
               <li>{t('sharedTransportTitle')}</li>
-              <li>{t('voiceAssistant')}</li>
               <li>{t('step4Title')}</li>
               <li>{t('tenLanguages')}</li>
             </ul>
