@@ -30,7 +30,7 @@ router = APIRouter()
 async def text_to_speech(payload: TTSRequest):
     """Convert input text to spoken audio.
 
-    Supports multilingual text (English, Hindi, Kannada) for farmers.
+    Supports multilingual text for all ten FairFarm interface languages.
     Streams MP3 audio chunks back to the client.
     """
     api_key = settings.ELEVENLABS_API_KEY

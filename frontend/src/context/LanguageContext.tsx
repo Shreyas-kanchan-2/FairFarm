@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { Language } from '../types';
 import { translations } from '../i18n/translations';
+
+const supportedLanguages: Language[] = ['en', 'hi', 'kn', 'ta', 'te', 'ml', 'gu', 'bn', 'mr', 'pa'];
 
 interface LanguageContextType {
   language: Language;
@@ -13,7 +15,7 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>(() => {
     const saved = localStorage.getItem('fairfarm_language');
-    if (saved === 'hi' || saved === 'kn' || saved === 'en') {
+    if (saved && supportedLanguages.includes(saved as Language)) {
       return saved as Language;
     }
     return 'en';

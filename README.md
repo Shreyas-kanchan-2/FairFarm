@@ -2,7 +2,7 @@
 
 > Direct Market Access Platform for Marginal Farmers
 
-FairFarm removes predatory middlemen by connecting smallholder growers directly with retailers, hotels, and wholesalers. It features automated NetProfit offer ranking, shared transport pooling, and multilingual voice access.
+FairFarm removes predatory middlemen by connecting marginal farmers directly with retailers, hotels, and wholesalers. It features automated NetProfit offer ranking, shared transport pooling, and multilingual voice access.
 
 ---
 
@@ -10,7 +10,7 @@ FairFarm removes predatory middlemen by connecting smallholder growers directly 
 
 - **NetProfit Engine**: Calculates and ranks real net earnings after factoring in transport, transit damage, and handling costs, protecting farmers from deceptive nominal pricing.
 - **Shared Transport Pooling**: Aggregates nearby farmer shipments headed in similar directions to drastically cut logistics expenses.
-- **Multilingual & Voice-Enabled**: Supports English, Hindi, and Kannada with voice interactions tailored for accessibility.
+- **Multilingual & Voice-Enabled**: Supports English, Hindi, Kannada, Tamil, Telugu, Malayalam, Gujarati, Bengali, Marathi, and Punjabi, with voice input and speech output using the selected language where the browser supports it.
 - **Direct Buyer Matching**: Connects farmers directly with verified local restaurants, hotels, and retailers.
 
 ---

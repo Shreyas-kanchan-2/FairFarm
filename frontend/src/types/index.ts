@@ -10,7 +10,7 @@ export type ListingStatus = 'active' | 'sold_out' | 'expired';
 export type OfferStatus = 'pending' | 'accepted' | 'rejected' | 'withdrawn';
 export type OrderStatus = 'confirmed' | 'in_transit' | 'delivered' | 'completed' | 'cancelled';
 export type TransportStatus = 'open' | 'matched' | 'completed';
-export type Language = 'en' | 'hi' | 'kn';
+export type Language = 'en' | 'hi' | 'kn' | 'ta' | 'te' | 'ml' | 'gu' | 'bn' | 'mr' | 'pa';
 
 export interface UserProfile {
   id: string;

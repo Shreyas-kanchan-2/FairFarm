@@ -31,8 +31,8 @@ export const TransportHubPage: React.FC = () => {
   // New Request Form State
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [originLocation, setOriginLocation] = useState(user?.location || 'Narayangaon, Junnar, Pune');
-  const [originLat, setOriginLat] = useState('19.1235');
-  const [originLng, setOriginLng] = useState('73.9782');
+  const [originLat, setOriginLat] = useState(String(user?.latitude ?? '19.1235'));
+  const [originLng, setOriginLng] = useState(String(user?.longitude ?? '73.9782'));
   const [destLocation, setDestLocation] = useState('Gultekdi Market Yard, Pune');
   const [destLat, setDestLat] = useState('18.4967');
   const [destLng, setDestLng] = useState('73.8647');
@@ -42,6 +42,7 @@ export const TransportHubPage: React.FC = () => {
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
 
   const loadRequests = async () => {
     setIsLoading(true);
@@ -79,6 +80,7 @@ export const TransportHubPage: React.FC = () => {
   const handleCreateRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setErrorMessage('');
     try {
       const created = await transportApi.create({
         farmer_id: user?.id || 'farmer-101',
@@ -96,6 +98,8 @@ export const TransportHubPage: React.FC = () => {
       setSuccessMessage('Shared transport request published! Searching compatible routes...');
       await loadRequests();
       handleSelectRequest(created);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not publish the transport request. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -132,6 +136,12 @@ export const TransportHubPage: React.FC = () => {
         <div className="rounded-xl bg-forest-50 p-4 border border-forest-300 text-forest-950 text-xs font-semibold flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 text-forest-700 shrink-0" />
           <span>{successMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div role="alert" className="rounded-xl bg-red-50 p-4 border border-red-200 text-red-800 text-xs font-semibold">
+          {errorMessage}
         </div>
       )}
 
@@ -175,6 +185,62 @@ export const TransportHubPage: React.FC = () => {
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">Pickup latitude *</label>
+                <input
+                  type="number"
+                  required
+                  min="-90"
+                  max="90"
+                  step="any"
+                  value={originLat}
+                  onChange={(e) => setOriginLat(e.target.value)}
+                  className="w-full rounded-lg border border-cream-300 px-3.5 py-2 text-sm text-forest-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">Pickup longitude *</label>
+                <input
+                  type="number"
+                  required
+                  min="-180"
+                  max="180"
+                  step="any"
+                  value={originLng}
+                  onChange={(e) => setOriginLng(e.target.value)}
+                  className="w-full rounded-lg border border-cream-300 px-3.5 py-2 text-sm text-forest-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">Destination latitude *</label>
+                <input
+                  type="number"
+                  required
+                  min="-90"
+                  max="90"
+                  step="any"
+                  value={destLat}
+                  onChange={(e) => setDestLat(e.target.value)}
+                  className="w-full rounded-lg border border-cream-300 px-3.5 py-2 text-sm text-forest-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">Destination longitude *</label>
+                <input
+                  type="number"
+                  required
+                  min="-180"
+                  max="180"
+                  step="any"
+                  value={destLng}
+                  onChange={(e) => setDestLng(e.target.value)}
+                  className="w-full rounded-lg border border-cream-300 px-3.5 py-2 text-sm text-forest-950"
+                />
+              </div>
+            </div>
+            <p className="text-xs text-forest-600">Coordinates are used to find routes within 25 km of your pickup and 30 km of your destination.</p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>

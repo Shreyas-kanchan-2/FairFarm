@@ -31,9 +31,11 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
-      if (language === 'hi') recognition.lang = 'hi-IN';
-      else if (language === 'kn') recognition.lang = 'kn-IN';
-      else recognition.lang = 'en-IN';
+      const speechLocales: Record<typeof language, string> = {
+        en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN',
+        ml: 'ml-IN', gu: 'gu-IN', bn: 'bn-IN', mr: 'mr-IN', pa: 'pa-IN',
+      };
+      recognition.lang = speechLocales[language];
 
       recognition.onstart = () => {
         setIsListening(true);
@@ -105,7 +107,7 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
         'To accept an offer, navigate to My Listings, click View Offers, review the NetProfit ranking, and click Accept Offer. This atomically creates a confirmed order and decrements available stock.';
     } else {
       reply =
-        `I understood: "${queryText}". FairFarm connects smallholder farmers directly to verified businesses with transparent net pricing and shared logistics.`;
+        `I understood: "${queryText}". FairFarm connects marginal farmers directly to verified businesses with transparent net pricing and shared logistics.`;
     }
 
     setAssistantResponse(reply);
@@ -176,7 +178,7 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
             {isListening ? t('voiceListening') : t('voiceSpeakPrompt')}
           </p>
           <p className="mt-1 text-xs text-forest-600">
-            Tap the microphone and speak in English, Hindi, or Kannada.
+            Tap the microphone and speak in the selected language.
           </p>
 
           {/* Transcript Display */}

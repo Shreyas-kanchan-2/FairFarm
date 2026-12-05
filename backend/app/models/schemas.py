@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 UserRole = Literal["farmer", "buyer"]
 BusinessType = Literal["retailer", "hotel", "restaurant", "wholesaler"]
-LanguageCode = Literal["en", "hi", "kn"]
+LanguageCode = Literal["en", "hi", "kn", "ta", "te", "ml", "gu", "bn", "mr", "pa"]
 
 
 class UserRegisterRequest(BaseModel):
@@ -24,7 +24,7 @@ class UserRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=1, description="Full name of the user")
     phone: Optional[str] = Field(None, description="Phone number with country code")
     preferred_language: Optional[LanguageCode] = Field(
-        "en", description="Preferred language ('en', 'hi', 'kn')"
+        "en", description="Preferred language code for one of the ten supported languages"
     )
     business_name: Optional[str] = Field(None, description="Optional business or farm name")
     business_type: Optional[BusinessType] = Field(
@@ -55,7 +55,7 @@ class ProfileUpdate(BaseModel):
     latitude: Optional[float] = Field(None, description="GPS Latitude")
     longitude: Optional[float] = Field(None, description="GPS Longitude")
     preferred_language: Optional[LanguageCode] = Field(
-        None, description="Preferred language ('en', 'hi', 'kn')"
+        None, description="Preferred language code for one of the ten supported languages"
     )
 
     model_config = ConfigDict(extra="ignore")

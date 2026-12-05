@@ -1,7 +1,14 @@
 import { Language } from '../types';
+import { en as englishCatalog } from './en';
+import { regionalTranslations } from './regional';
+import { homeTranslations } from './home';
+import { shellTranslations } from './shell';
+import { dashboardTranslations } from './dashboard';
+import { statusTranslations } from './status';
 
 export const translations: Record<Language, Record<string, string>> = {
   en: {
+    ...englishCatalog,
     // Brand
     brandName: 'FairFarm',
     tagline: 'Direct Market Access for Marginal Farmers',
@@ -93,6 +100,10 @@ export const translations: Record<Language, Record<string, string>> = {
     date: 'Date',
   },
   hi: {
+    ...statusTranslations.hi,
+    ...dashboardTranslations.hi,
+    ...shellTranslations.hi,
+    ...homeTranslations.hi,
     // Brand
     brandName: 'फेयरफार्म (FairFarm)',
     tagline: 'सीमांत किसानों के लिए सीधा बाजार मंच',
@@ -184,6 +195,10 @@ export const translations: Record<Language, Record<string, string>> = {
     date: 'दिनांक',
   },
   kn: {
+    ...statusTranslations.kn,
+    ...dashboardTranslations.kn,
+    ...shellTranslations.kn,
+    ...homeTranslations.kn,
     // Brand
     brandName: 'ಫೇರ್ ಫಾರ್ಮ್ (FairFarm)',
     tagline: 'ಸಣ್ಣ ರೈತರಿಗೆ ನೇರ ಮಾರುಕಟ್ಟೆ ವೇದಿಕೆ',
@@ -274,4 +289,11 @@ export const translations: Record<Language, Record<string, string>> = {
     status: 'ಸ್ಥಿತಿ',
     date: 'ದಿನಾಂಕ',
   },
+  ta: { ...englishCatalog, ...shellTranslations.ta, ...regionalTranslations.ta, ...homeTranslations.ta, ...dashboardTranslations.ta, ...statusTranslations.ta },
+  te: { ...englishCatalog, ...shellTranslations.te, ...regionalTranslations.te, ...homeTranslations.te, ...dashboardTranslations.te, ...statusTranslations.te },
+  ml: { ...englishCatalog, ...shellTranslations.ml, ...regionalTranslations.ml, ...homeTranslations.ml, ...dashboardTranslations.ml, ...statusTranslations.ml },
+  gu: { ...englishCatalog, ...shellTranslations.gu, ...regionalTranslations.gu, ...homeTranslations.gu, ...dashboardTranslations.gu, ...statusTranslations.gu },
+  bn: { ...englishCatalog, ...shellTranslations.bn, ...regionalTranslations.bn, ...homeTranslations.bn, ...dashboardTranslations.bn, ...statusTranslations.bn },
+  mr: { ...englishCatalog, ...shellTranslations.mr, ...regionalTranslations.mr, ...homeTranslations.mr, ...dashboardTranslations.mr, ...statusTranslations.mr },
+  pa: { ...englishCatalog, ...shellTranslations.pa, ...regionalTranslations.pa, ...homeTranslations.pa, ...dashboardTranslations.pa, ...statusTranslations.pa },
 };

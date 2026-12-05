@@ -68,10 +68,10 @@ export const FarmerDashboard: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-forest-700/80 px-3 py-1 text-xs font-semibold text-gold-300 mb-2 border border-forest-600">
-              <Sparkles className="h-3 w-3" /> Farmer Portal
+              <Sparkles className="h-3 w-3" /> {t('farmerPortal')}
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white">
-              Welcome back, {user?.full_name || 'Farmer'}
+              {t('welcomeBack').replace('{name}', user?.full_name || t('roleFarmerShort'))}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-forest-200">
               {user?.business_name || 'Patil Organic Farms'} • {user?.location || 'Pune, Maharashtra'}
@@ -89,7 +89,7 @@ export const FarmerDashboard: React.FC = () => {
               to="/farmer/transport"
               className="inline-flex items-center gap-1.5 rounded-xl bg-forest-700 px-4 py-2.5 text-xs sm:text-sm font-bold text-cream-50 border border-forest-600 hover:bg-forest-600 transition"
             >
-              <Truck className="h-4 w-4" /> Pool Transport
+              <Truck className="h-4 w-4" /> {t('poolTransport')}
             </Link>
           </div>
         </div>
@@ -106,7 +106,7 @@ export const FarmerDashboard: React.FC = () => {
           <p className="mt-3 text-2xl sm:text-3xl font-black text-forest-950">
             {isLoading ? '...' : listings.length}
           </p>
-          <p className="mt-1 text-xs text-forest-600">Active produce on market</p>
+          <p className="mt-1 text-xs text-forest-600">{t('activeProduceOnMarket')}</p>
         </div>
 
         {/* Metric 2: Pending Offers with Highlighting */}
@@ -118,7 +118,7 @@ export const FarmerDashboard: React.FC = () => {
           <p className="mt-3 text-2xl sm:text-3xl font-black text-amber-950">
             {isLoading ? '...' : pendingOffers.length}
           </p>
-          <p className="mt-1 text-xs text-amber-800 font-medium">Ready for NetProfit ranking</p>
+          <p className="mt-1 text-xs text-amber-800 font-medium">{t('readyForNetProfit')}</p>
         </div>
 
         {/* Metric 3 */}
@@ -130,7 +130,7 @@ export const FarmerDashboard: React.FC = () => {
           <p className="mt-3 text-2xl sm:text-3xl font-black text-forest-950">
             {isLoading ? '...' : orders.length}
           </p>
-          <p className="mt-1 text-xs text-forest-600">Confirmed direct sales</p>
+          <p className="mt-1 text-xs text-forest-600">{t('confirmedDirectSales')}</p>
         </div>
 
         {/* Metric 4 */}
@@ -142,7 +142,7 @@ export const FarmerDashboard: React.FC = () => {
           <p className="mt-3 text-2xl sm:text-3xl font-black text-forest-950">
             ₹{isLoading ? '...' : totalRevenue.toLocaleString('en-IN')}
           </p>
-          <p className="mt-1 text-xs text-forest-700">Zero middleman cut</p>
+          <p className="mt-1 text-xs text-forest-700">{t('zeroMiddlemanCut')}</p>
         </div>
       </div>
 
@@ -155,11 +155,11 @@ export const FarmerDashboard: React.FC = () => {
               {t('offersAwaitingReview')}
             </h2>
             <p className="text-xs text-forest-700 mt-0.5">
-              Review and rank these offers using the NetProfit algorithm before accepting
+              {t('reviewOffersHint')}
             </p>
           </div>
           <span className="text-xs font-bold text-forest-800 bg-forest-100 px-3 py-1 rounded-full self-start sm:self-auto">
-            {pendingOffers.length} Offers Pending
+            {t('offersPendingCount').replace('{count}', String(pendingOffers.length))}
           </span>
         </div>
 
@@ -168,7 +168,7 @@ export const FarmerDashboard: React.FC = () => {
             <CheckCircle className="mx-auto h-10 w-10 text-forest-500 mb-2" />
             <p className="text-sm font-semibold text-forest-900">All caught up!</p>
             <p className="text-xs text-forest-600 mt-0.5">
-              No pending buyer offers right now. Check back soon or list more produce.
+              {t('noPendingOffers')}
             </p>
           </div>
         ) : (
@@ -183,20 +183,18 @@ export const FarmerDashboard: React.FC = () => {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-forest-950 text-sm">
-                        {matchedListing?.produce_name || 'Produce Harvest'}
+                        {matchedListing?.produce_name || t('produceHarvest')}
                       </span>
                       <StatusBadge status={offer.status} />
                     </div>
                     <p className="text-xs text-forest-700">
-                      Buyer: <strong className="text-forest-900">{offer.buyer?.business_name || offer.buyer?.full_name}</strong> •{' '}
-                      Offered: <span className="font-bold text-forest-950">₹{offer.offered_price_per_kg}/kg</span> for{' '}
-                      <span className="font-bold text-forest-950">{offer.quantity_kg.toLocaleString('en-IN')} kg</span>
+                      {t('buyerLabel')}: <strong className="text-forest-900">{offer.buyer?.business_name || offer.buyer?.full_name}</strong> •{' '}
+                      {t('offeredRateFor').replace('{price}', String(offer.offered_price_per_kg)).replace('{qty}', offer.quantity_kg.toLocaleString('en-IN'))}
                     </p>
                     <p className="text-[11px] text-forest-600">
-                      Mode:{' '}
-                      {offer.pickup_or_delivery === 'pickup'
-                        ? 'Buyer Farm Pickup (₹0 transport)'
-                        : `Delivery to ${offer.delivery_location || 'Buyer hub'}`}
+                      {t('modeLabel')}: {offer.pickup_or_delivery === 'pickup'
+                        ? t('farmPickupZero')
+                        : t('deliveryTo').replace('{place}', offer.delivery_location || t('buyerLabel'))}
                     </p>
                   </div>
 
@@ -204,7 +202,7 @@ export const FarmerDashboard: React.FC = () => {
                     to={`/farmer/listings/${offer.listing_id}/offers`}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest-700 px-4 py-2 text-xs font-bold text-cream-50 hover:bg-forest-800 transition shadow-xs self-start sm:self-auto"
                   >
-                    Compare via NetProfit Match <ArrowRight className="h-3.5 w-3.5" />
+                    {t('compareNetProfit')} <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
               );
@@ -219,7 +217,7 @@ export const FarmerDashboard: React.FC = () => {
           <div>
             <h2 className="text-lg font-black text-forest-950">{t('navMyListings')}</h2>
             <p className="text-xs text-forest-700 mt-0.5">
-              Manage your stock and check submitted offers
+              {t('manageStockHint')}
             </p>
           </div>
           <Link
@@ -252,7 +250,7 @@ export const FarmerDashboard: React.FC = () => {
                 <div className="mt-3 flex items-center justify-between text-xs border-t border-cream-200 pt-2.5">
                   <div>
                     <span className="text-forest-600 block text-[10px] uppercase font-semibold">
-                      Target Rate
+                      {t('targetRate')}
                     </span>
                     <span className="font-bold text-forest-950 text-sm">
                       ₹{item.price_per_kg} / {item.unit}
@@ -261,7 +259,7 @@ export const FarmerDashboard: React.FC = () => {
 
                   <div>
                     <span className="text-forest-600 block text-[10px] uppercase font-semibold text-right">
-                      Stock Remaining
+                      {t('stockRemaining')}
                     </span>
                     <span className="font-bold text-forest-950 text-sm">
                       {item.available_quantity_kg.toLocaleString('en-IN')} /{' '}
@@ -286,13 +284,13 @@ export const FarmerDashboard: React.FC = () => {
 
               <div className="mt-4 pt-3 border-t border-cream-200 flex items-center justify-between">
                 <span className="text-[11px] text-forest-700">
-                  {item.is_organic ? '🌱 Certified Organic' : 'Standard Farm Harvest'}
+                  {item.is_organic ? `🌱 ${t('certifiedOrganic')}` : t('standardHarvest')}
                 </span>
                 <Link
                   to={`/farmer/listings/${item.id}/offers`}
                   className="inline-flex items-center gap-1 text-xs font-bold text-forest-800 hover:text-forest-950 hover:underline"
                 >
-                  View Offers & NetProfit →
+                  {t('viewOffersNetProfit')} →
                 </Link>
               </div>
             </div>

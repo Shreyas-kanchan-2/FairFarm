@@ -7,6 +7,7 @@ import {
   TransportMatch,
   NetProfitResult,
   UserProfile,
+  Language,
   MandiPrice,
 } from '../types';
 
@@ -706,8 +707,13 @@ export const transportApi = {
     if (!base) return [];
 
     return reqs
-      .filter((r) => r.id !== requestId && r.status === 'open')
-      .map((cand) => {
+      .filter((r) => r.id !== requestId && r.farmer_id !== base.farmer_id && r.status === 'open')
+      .flatMap((cand) => {
+        const dateDiff = Math.abs(
+          new Date(`${cand.preferred_date}T00:00:00`).getTime() -
+          new Date(`${base.preferred_date}T00:00:00`).getTime()
+        ) / 86400000;
+        if (dateDiff > 2) return [];
         const origDist = haversineDistance(
           base.origin_lat,
           base.origin_lng,
@@ -720,7 +726,8 @@ export const transportApi = {
           cand.destination_lat,
           cand.destination_lng
         );
-        const score = Math.round((origDist * 1.0 + destDist * 1.0) * 10) / 10;
+        if (origDist > 25 || destDist > 30) return [];
+        const score = Math.round((origDist + destDist + dateDiff * 10) * 10) / 10;
         return {
           match_id: cand.id,
           farmer_id: cand.farmer_id,
@@ -734,12 +741,13 @@ export const transportApi = {
           match_score: score,
         };
       })
-      .sort((a, b) => a.match_score - b.match_score);
+      .sort((a, b) => a.match_score - b.match_score)
+      .slice(0, 10);
   },
 };
 
 // Voice AI helper: streams from backend ElevenLabs or speaks with Web Speech API
-export async function speakVoiceAI(text: string, lang: 'en' | 'hi' | 'kn' = 'en'): Promise<void> {
+export async function speakVoiceAI(text: string, lang: Language = 'en'): Promise<void> {
   // Try ElevenLabs backend endpoint first
   try {
     const response = await fetch(`${API_BASE_URL}/api/voice/tts`, {
@@ -763,9 +771,11 @@ export async function speakVoiceAI(text: string, lang: 'en' | 'hi' | 'kn' = 'en'
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    if (lang === 'hi') utterance.lang = 'hi-IN';
-    else if (lang === 'kn') utterance.lang = 'kn-IN';
-    else utterance.lang = 'en-IN';
+    const speechLocales: Record<Language, string> = {
+      en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN',
+      ml: 'ml-IN', gu: 'gu-IN', bn: 'bn-IN', mr: 'mr-IN', pa: 'pa-IN',
+    };
+    utterance.lang = speechLocales[lang];
     utterance.rate = 0.95;
     window.speechSynthesis.speak(utterance);
   }

@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     location TEXT,
     latitude DOUBLE PRECISION,
     longitude DOUBLE PRECISION,
-    preferred_language TEXT DEFAULT 'en' CHECK (preferred_language IN ('en', 'hi', 'kn')),
+    preferred_language TEXT DEFAULT 'en' CHECK (preferred_language IN ('en', 'hi', 'kn', 'ta', 'te', 'ml', 'gu', 'bn', 'mr', 'pa')),
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );

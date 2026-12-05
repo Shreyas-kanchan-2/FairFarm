@@ -93,7 +93,7 @@ export const Navbar: React.FC = () => {
                     FairFarm
                   </span>
                   <span className="hidden sm:block text-[10px] text-forest-200">
-                    Direct Market Access
+                    {t('directMarketAccess')}
                   </span>
                 </div>
               </Link>
@@ -108,11 +108,18 @@ export const Navbar: React.FC = () => {
                   value={language}
                   onChange={handleLanguageChange}
                   className="bg-transparent text-cream-100 text-xs font-medium focus:outline-hidden cursor-pointer"
-                  aria-label="Select Language"
+                  aria-label={t('selectLanguage')}
                 >
                   <option value="en" className="bg-forest-900 text-white">English</option>
                   <option value="hi" className="bg-forest-900 text-white">हिन्दी</option>
                   <option value="kn" className="bg-forest-900 text-white">ಕನ್ನಡ</option>
+                  <option value="ta" className="bg-forest-900 text-white">தமிழ்</option>
+                  <option value="te" className="bg-forest-900 text-white">తెలుగు</option>
+                  <option value="ml" className="bg-forest-900 text-white">മലയാളം</option>
+                  <option value="gu" className="bg-forest-900 text-white">ગુજરાતી</option>
+                  <option value="bn" className="bg-forest-900 text-white">বাংলা</option>
+                  <option value="mr" className="bg-forest-900 text-white">मराठी</option>
+                  <option value="pa" className="bg-forest-900 text-white">ਪੰਜਾਬੀ</option>
                 </select>
               </div>
 
@@ -120,10 +127,10 @@ export const Navbar: React.FC = () => {
               <button
                 onClick={() => setIsVoiceOpen(true)}
                 className="flex items-center gap-1.5 rounded-lg bg-forest-800 px-3 py-1.5 text-xs font-semibold text-cream-100 hover:bg-forest-700 hover:text-white transition shadow-xs border border-forest-700 cursor-pointer"
-                title="Voice Assistant"
+                title={t('voiceAssistant')}
               >
                 <Mic className="h-3.5 w-3.5 text-gold-400 animate-pulse" />
-                <span className="hidden sm:inline">Voice AI</span>
+                <span className="hidden sm:inline">{t('voiceAi')}</span>
               </button>
 
               {/* User Profile Info */}
@@ -134,7 +141,7 @@ export const Navbar: React.FC = () => {
                       {user.full_name}
                     </p>
                     <p className="text-[10px] text-gold-300 font-semibold capitalize leading-none mt-0.5">
-                      {user.role}
+                      {user.role === 'farmer' ? t('roleFarmerShort') : t('roleBuyerShort')}
                     </p>
                   </div>
                   <div
@@ -166,8 +173,8 @@ export const Navbar: React.FC = () => {
                 type="button"
                 onClick={() => setIsSidebarOpen(true)}
                 className="flex items-center justify-center p-2 rounded-xl bg-forest-800 text-cream-100 hover:bg-forest-700 hover:text-white transition border border-forest-700 focus:outline-hidden shadow-xs cursor-pointer"
-                aria-label="Open Navigation Sidebar"
-                title="Open Navigation Menu"
+                aria-label={t('openMenu')}
+                title={t('openMenu')}
               >
                 <Menu className="h-5 w-5 text-gold-300" />
               </button>
@@ -190,7 +197,7 @@ export const Navbar: React.FC = () => {
         className={`fixed top-0 right-0 z-50 h-full w-[300px] sm:w-[320px] max-w-[85vw] bg-forest-900 border-l border-forest-800 shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${
           isSidebarOpen ? 'translate-x-0' : 'translate-x-full'
         }`}
-        aria-label="Sidebar Navigation"
+        aria-label={t('fairfarmMenu')}
       >
         {/* Sidebar Header */}
         <div className="p-4 sm:p-5 border-b border-forest-800 flex items-center justify-between bg-forest-950/60">
@@ -200,10 +207,10 @@ export const Navbar: React.FC = () => {
             </div>
             <div>
               <span className="text-base font-black text-white block leading-tight">
-                FairFarm Menu
+                {t('fairfarmMenu')}
               </span>
               <span className="text-[10px] font-semibold text-gold-400 uppercase tracking-wider block">
-                {role === 'farmer' ? 'Farmer Portal' : role === 'buyer' ? 'Buyer Portal' : 'Marketplace Access'}
+                {role === 'farmer' ? t('farmerPortal') : role === 'buyer' ? t('buyerPortal') : t('marketplaceAccess')}
               </span>
             </div>
           </div>
@@ -212,7 +219,7 @@ export const Navbar: React.FC = () => {
             type="button"
             onClick={() => setIsSidebarOpen(false)}
             className="rounded-xl p-2 text-forest-300 hover:bg-forest-800 hover:text-white transition cursor-pointer"
-            aria-label="Close Sidebar"
+            aria-label={t('closeMenu')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -465,11 +472,11 @@ export const Navbar: React.FC = () => {
               <div className="min-w-0 pr-2">
                 <p className="text-xs font-bold text-white truncate">{user.full_name}</p>
                 <p className="text-[10px] text-forest-300 truncate">
-                  {user.business_name || user.location || user.role}
+                  {user.business_name || user.location || (user.role === 'farmer' ? t('roleFarmerShort') : t('roleBuyerShort'))}
                 </p>
               </div>
               <span className="rounded-md bg-forest-800 px-2 py-0.5 text-[10px] font-bold text-gold-300 capitalize border border-forest-700">
-                {user.role}
+                {user.role === 'farmer' ? t('roleFarmerShort') : t('roleBuyerShort')}
               </span>
             </div>
 
