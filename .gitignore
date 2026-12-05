@@ -13,10 +13,17 @@ __pycache__/
 coverage/
 htmlcov/
 .mypy_cache/
-# Secrets
+# Secrets and environment files. Keep only the safe template in Git.
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+credentials/
+secrets/
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Node.js
 node_modules/
