@@ -2,9 +2,14 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Final Acceptance Test Lifecycle', () => {
   test('Farmer lists produce, Buyer offers, Farmer evaluates via NetProfit and accepts, stock updates atomically', async ({ page }) => {
+    // Look for text inside the page body only: the side menu repeats labels such as
+    // "Farmer portal", which makes Playwright's strict mode fail on duplicates.
+    const main = page.getByRole('main');
+    const seeText = (text: string | RegExp) => expect(main.getByText(text).first()).toBeVisible();
+
     // 1. Visit landing page
     await page.goto('/');
-    await expect(page.getByText('Direct Market Access for')).toBeVisible();
+    await seeText('Direct Market Access for');
 
     // 2. Log in as Farmer (via 1-click test selector or login page)
     await page.getByRole('button', { name: /Farmer: Rameshwar Patil/i }).click();
@@ -12,7 +17,7 @@ test.describe('Final Acceptance Test Lifecycle', () => {
 
     // 3. Navigate to Farmer Dashboard
     await page.goto('/farmer/dashboard');
-    await expect(page.getByText('Farmer Portal')).toBeVisible();
+    await seeText('Farmer Portal');
 
     // 4. Create a new produce listing
     await page.goto('/farmer/listings/new');
@@ -23,7 +28,7 @@ test.describe('Final Acceptance Test Lifecycle', () => {
 
     // Verify redirected to My Listings with new crop
     await page.waitForURL('**/farmer/listings');
-    await expect(page.getByText('Golden Shimla Apples')).toBeVisible();
+    await seeText('Golden Shimla Apples');
 
     // 5. Switch to Buyer role via evaluation switcher
     await page.goto('/');
@@ -31,7 +36,7 @@ test.describe('Final Acceptance Test Lifecycle', () => {
     await page.goto('/marketplace');
 
     // Buyer sees marketplace
-    await expect(page.getByText('Fresh Harvest Marketplace')).toBeVisible();
+    await seeText('Fresh Harvest Marketplace');
 
     // 6. Navigate to listing offers as Farmer to inspect NetProfit Match
     await page.goto('/');
@@ -44,19 +49,19 @@ test.describe('Final Acceptance Test Lifecycle', () => {
     await compareBtn.click();
 
     // NetProfit Match engine evaluation
-    await expect(page.getByText('NetProfit Match Evaluation Engine')).toBeVisible();
-    await expect(page.getByText('Rank #1')).toBeVisible();
-    await expect(page.getByText(/Highest Net Take-Home/i)).toBeVisible();
+    await seeText('NetProfit Match Evaluation Engine');
+    await seeText('Rank #1');
+    await seeText(/Highest Net Take-Home/i);
 
     // 7. Accept Rank #1 Offer atomically
     const acceptBtn = page.getByRole('button', { name: /Accept Offer & Create Order/i }).first();
     if (await acceptBtn.isVisible()) {
       await acceptBtn.click();
-      await expect(page.getByText(/Offer successfully accepted!/i)).toBeVisible();
+      await seeText(/Offer successfully accepted!/i);
     }
 
     // 8. Verify order exists in Orders dashboard
     await page.goto('/orders');
-    await expect(page.getByText('Direct Market Orders')).toBeVisible();
+    await seeText('Direct Market Orders');
   });
 });
