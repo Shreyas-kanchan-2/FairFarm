@@ -184,6 +184,45 @@ def _parse_arrival_date_iso(arrival_date: str) -> Optional[str]:
     return None
 
 
+# data.gov.in only publishes the current day's arrivals. Early in the day (and on
+# Sundays/holidays) only a handful of mandis have reported, so replacing the store
+# with each sync would wipe whole states. Instead keep the newest price per mandi
+# and crop, and drop prices older than this many days.
+PRICE_RETENTION_DAYS = 7
+
+
+def _price_identity(rec: dict) -> Tuple[str, ...]:
+    return tuple(
+        str(rec.get(k) or "").strip().lower()
+        for k in ("commodity", "variety", "grade", "market_name", "district", "state")
+    )
+
+
+def _merge_with_previous(new_records: List[dict], previous: List[dict]) -> List[dict]:
+    """Merge a fresh sync with earlier records, keeping the latest price per mandi+crop."""
+    latest: Dict[Tuple[str, ...], dict] = {}
+    # Previous first so that fresh records win when dates are equal
+    for rec in list(previous or []) + list(new_records or []):
+        if not isinstance(rec, dict):
+            continue
+        ident = _price_identity(rec)
+        cur = latest.get(ident)
+        if cur is None or (rec.get("arrival_date_iso") or "") >= (cur.get("arrival_date_iso") or ""):
+            latest[ident] = rec
+
+    dates = [r.get("arrival_date_iso") for r in latest.values() if r.get("arrival_date_iso")]
+    if dates:
+        newest = datetime.strptime(max(dates), "%Y-%m-%d")
+        cutoff = (newest - timedelta(days=PRICE_RETENTION_DAYS)).strftime("%Y-%m-%d")
+        merged = [
+            r for r in latest.values()
+            if not r.get("arrival_date_iso") or r["arrival_date_iso"] >= cutoff
+        ]
+    else:
+        merged = list(latest.values())
+    return merged
+
+
 def _build_record_key(
     commodity: str, market: str, state: str, variety: str, grade: str, arrival_date: str
 ) -> str:
@@ -901,7 +940,16 @@ def sync_enam_data(
                 seen_keys.add(rk)
                 formatted.append(rec)
 
+            fresh_count = len(formatted)
             if formatted:
+                with _STORE_LOCK:
+                    previous_records = list(_CENTRAL_STORE["records"])
+                formatted = _merge_with_previous(formatted, previous_records)
+                logger.info(
+                    "eNAM sync fetched %d fresh records; %d after merging with earlier prices",
+                    fresh_count,
+                    len(formatted),
+                )
                 sync_ts = time.time()
                 now_str = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
                 with _STORE_LOCK:
