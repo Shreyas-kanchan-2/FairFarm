@@ -37,8 +37,10 @@ test.describe('Final Acceptance Test Lifecycle', () => {
     await page.goto('/');
     await page.getByRole('button', { name: /Farmer: Rameshwar Patil/i }).click();
     await page.goto('/farmer/listings');
-    // Click compare offers on first item
-    const compareBtn = page.getByRole('link', { name: /Compare Offers/i }).first();
+    // Open a listing that actually has pending offers. The listing created above
+    // is shown first with "(0 pending)", so ".first()" alone would land on a
+    // page with nothing to rank.
+    const compareBtn = page.getByRole('link', { name: /Compare Offers \([1-9]\d* pending\)/i }).first();
     await compareBtn.click();
 
     // NetProfit Match engine evaluation
