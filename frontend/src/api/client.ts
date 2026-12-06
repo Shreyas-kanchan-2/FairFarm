@@ -395,9 +395,11 @@ export function calculateNetProfitLocal(
 export const produceApi = {
   async getAll(): Promise<ProduceListing[]> {
     try {
-      const res = await api.get<ProduceListing[]>('/api/produce');
-      if (res.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
+      const res = await api.get<ProduceListing[] | { listings?: ProduceListing[] }>('/api/produce');
+      // Backend returns { page, page_size, count, listings: [...] }; accept a bare array too
+      const listings = Array.isArray(res.data) ? res.data : res.data?.listings;
+      if (Array.isArray(listings) && listings.length > 0) {
+        return listings;
       }
     } catch {
       // Fallback to local store
