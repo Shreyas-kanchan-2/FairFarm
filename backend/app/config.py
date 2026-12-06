@@ -89,10 +89,13 @@ MANDI_RESOURCE_ID = "9ef84268-d588-465a-a308-a864a43d0070"
 # data.gov.in only accepts connections from Indian networks. When the backend is
 # hosted outside India (e.g. Render), set DATA_GOV_API_URL to a relay running in
 # India (see frontend/api/datagov-relay.js) and DATA_GOV_RELAY_TOKEN to its token.
-MANDI_API_URL = (
-    os.getenv("DATA_GOV_API_URL", "").strip()
-    or f"https://api.data.gov.in/resource/{MANDI_RESOURCE_ID}"
-)
+_DEFAULT_MANDI_API_URL = f"https://api.data.gov.in/resource/{MANDI_RESOURCE_ID}"
+_configured_mandi_url = "".join(os.getenv("DATA_GOV_API_URL", "").split())
+if _configured_mandi_url and not _configured_mandi_url.lower().startswith(("http://", "https://")):
+    # Guard against a key pasted into the URL field: ignore it rather than break syncing
+    print("Warning: DATA_GOV_API_URL is not a URL (did a key get pasted there?); using data.gov.in directly.")
+    _configured_mandi_url = ""
+MANDI_API_URL = _configured_mandi_url or _DEFAULT_MANDI_API_URL
 DATA_GOV_RELAY_TOKEN = os.getenv("DATA_GOV_RELAY_TOKEN", "").strip()
 
 
@@ -105,6 +108,8 @@ def mandi_request_headers(extra: Optional[dict] = None) -> dict:
 
 
 _SECRET_PARAM_RE = re.compile(r"(api[-_]?key=)[^&\s'\"]+", re.IGNORECASE)
+# data.gov.in keys are 56 hex characters; hide any that appear in messages
+_DATA_GOV_KEY_RE = re.compile(r"\b[0-9a-f]{56}\b", re.IGNORECASE)
 
 
 def redact_secrets(text: Optional[str]) -> Optional[str]:
@@ -112,6 +117,7 @@ def redact_secrets(text: Optional[str]) -> Optional[str]:
     if not text:
         return text
     text = _SECRET_PARAM_RE.sub(r"\1***", str(text))
+    text = _DATA_GOV_KEY_RE.sub("***", text)
     key = (settings.mandi_api_key or "").strip()
     if key:
         text = text.replace(key, "***")
