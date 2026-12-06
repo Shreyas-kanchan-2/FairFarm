@@ -45,6 +45,9 @@ class UserLoginRequest(BaseModel):
 class ProfileUpdate(BaseModel):
     """Payload for updating user profile."""
 
+    role: Optional[UserRole] = Field(
+        None, description="farmer or buyer, chosen during first-time setup (e.g. after Google sign-in)"
+    )
     full_name: Optional[str] = Field(None, min_length=1, description="Updated full name")
     phone: Optional[str] = Field(None, description="Updated phone number")
     business_name: Optional[str] = Field(None, description="Updated business or farm name")

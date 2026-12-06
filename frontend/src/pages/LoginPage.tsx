@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Sprout, Lock, Mail, ArrowRight, UserCheck, Store } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { needsOnboardingFor } from '../context/AuthContext';
 
 export const LoginPage: React.FC = () => {
   const { login, quickLogin } = useAuth();
@@ -23,8 +25,12 @@ export const LoginPage: React.FC = () => {
     setErrorMsg('');
     setIsSubmitting(true);
     try {
-      await login(email, password);
-      navigate(email.includes('buyer') ? '/buyer/dashboard' : '/farmer/dashboard');
+      const profile = await login(email, password);
+      if (profile && needsOnboardingFor(profile) && localStorage.getItem('fairfarm_auth_source') === 'supabase') {
+        navigate('/onboarding');
+      } else {
+        navigate(profile?.role === 'buyer' ? '/buyer/dashboard' : '/farmer/dashboard');
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Login failed. Please check your credentials.');
     } finally {
@@ -84,6 +90,16 @@ export const LoginPage: React.FC = () => {
             {errorMsg}
           </div>
         )}
+
+        {/* Real account sign-in with Google (Supabase Auth) */}
+        <div className="space-y-3">
+          <GoogleSignInButton onError={setErrorMsg} />
+          <div className="flex items-center gap-3 text-[11px] text-forest-600">
+            <span className="h-px flex-1 bg-cream-200" />
+            or sign in with email
+            <span className="h-px flex-1 bg-cream-200" />
+          </div>
+        </div>
 
         {/* Standard Credentials Form */}
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

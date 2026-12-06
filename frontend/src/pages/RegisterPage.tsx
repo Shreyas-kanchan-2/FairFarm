@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Sprout, Lock, Mail, User, Phone, MapPin, Building, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -100,6 +101,15 @@ export const RegisterPage: React.FC = () => {
             {errorMsg}
           </div>
         )}
+
+        <div className="space-y-3">
+          <GoogleSignInButton label="Sign up with Google" />
+          <div className="flex items-center gap-3 text-[11px] text-forest-600">
+            <span className="h-px flex-1 bg-cream-200" />
+            or register with email
+            <span className="h-px flex-1 bg-cream-200" />
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>

@@ -11,6 +11,8 @@ import { SVSChatbot } from './components/SVSChatbot';
 const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((module) => ({ default: module.RegisterPage })));
+const AuthCallbackPage = lazy(() => import('./pages/AuthCallbackPage').then((module) => ({ default: module.AuthCallbackPage })));
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((module) => ({ default: module.OnboardingPage })));
 const BuyerMarketplace = lazy(() => import('./pages/BuyerMarketplace').then((module) => ({ default: module.BuyerMarketplace })));
 const FarmerDashboard = lazy(() => import('./pages/FarmerDashboard').then((module) => ({ default: module.FarmerDashboard })));
 const BuyerDashboard = lazy(() => import('./pages/BuyerDashboard').then((module) => ({ default: module.BuyerDashboard })));
@@ -24,9 +26,10 @@ const CurrentPricePage = lazy(() => import('./pages/CurrentPricePage').then((mod
 const FuturePricePage = lazy(() => import('./pages/FuturePricePage').then((module) => ({ default: module.FuturePricePage })));
 
 function DashboardRedirect() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, needsOnboarding } = useAuth();
   if (isLoading) return null;
   if (!user) return <Navigate to="/login" replace />;
+  if (needsOnboarding) return <Navigate to="/onboarding" replace />;
   return <Navigate to={user.role === 'farmer' ? '/farmer/dashboard' : '/buyer/dashboard'} replace />;
 }
 
@@ -58,6 +61,8 @@ export default function App() {
               <Route path="/marketplace" element={<BuyerMarketplace />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route path="/auth/callback" element={<AuthCallbackPage />} />
+              <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/orders" element={<OrdersPage />} />
               <Route path="/dashboard" element={<DashboardRedirect />} />
 

@@ -24,7 +24,8 @@ const api = axios.create({
 // Attach Supabase/session token to requests
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('fairfarm_token');
-  if (token) {
+  // Keep an explicitly passed Authorization header (used right after sign-in)
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -391,6 +392,23 @@ export function calculateNetProfitLocal(
 // ============================================================================
 // API SERVICE METHODS
 // ============================================================================
+
+// Real (Supabase) account profile, stored in the profiles table on the backend
+export const authApi = {
+  async getMe(accessToken: string): Promise<UserProfile> {
+    const res = await api.get<UserProfile>('/api/auth/me', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    return res.data;
+  },
+
+  async updateMe(accessToken: string, data: Partial<UserProfile>): Promise<UserProfile> {
+    const res = await api.put<UserProfile>('/api/auth/me', data, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    return res.data;
+  },
+};
 
 export const produceApi = {
   async getAll(): Promise<ProduceListing[]> {
