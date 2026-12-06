@@ -80,6 +80,30 @@ if settings.CORS_ORIGIN_REGEX and settings.CORS_ORIGIN_REGEX.strip():
 
 app.add_middleware(CORSMiddleware, **cors_kwargs)
 
+
+# Collection routes are declared as "/" (e.g. /api/produce/), but the frontend
+# calls them without the trailing slash. FastAPI would answer with a 307 redirect
+# to the backend's own domain, and browsers drop the Authorization header when
+# following a redirect to another site, so logged-in requests failed with 401.
+# Serve both forms directly instead of redirecting.
+_SLASH_COLLECTIONS = {"/api/produce", "/api/offers", "/api/orders"}
+
+
+class _CollectionSlashMiddleware:
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path") in _SLASH_COLLECTIONS:
+            scope = dict(scope)
+            scope["path"] = scope["path"] + "/"
+            if scope.get("raw_path"):
+                scope["raw_path"] = scope["raw_path"] + b"/"
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(_CollectionSlashMiddleware)
+
 # Include All Routers under /api/ prefix
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication & Profiles"])
 app.include_router(produce.router, prefix="/api/produce", tags=["Produce Listings"])
