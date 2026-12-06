@@ -33,10 +33,12 @@ async def _periodic_enam_sync_loop(interval_seconds: int) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan manager to initialize Supabase client and e-NAM scheduler."""
-    key = settings.SUPABASE_SERVICE_ROLE_KEY or settings.SUPABASE_ANON_KEY
+    # Strip stray spaces/newlines that often sneak in when pasting keys into dashboards
+    key = "".join((settings.SUPABASE_SERVICE_ROLE_KEY or settings.SUPABASE_ANON_KEY or "").split())
+    supabase_url = "".join((settings.SUPABASE_URL or "").split()).rstrip("/")
     if key and key not in ("your-anon-key-here", "your-service-role-key-here", ""):
         try:
-            app.state.supabase = await acreate_client(settings.SUPABASE_URL, key)
+            app.state.supabase = await acreate_client(supabase_url, key)
             set_supabase_client(app.state.supabase)
         except Exception as exc:
             print(f"Notice: Supabase client initialization warning: {exc}")

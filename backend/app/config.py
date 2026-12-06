@@ -1,5 +1,7 @@
 """Configuration module for FairFarm backend."""
 
+import os
+import re
 from typing import List, Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -83,4 +85,34 @@ class Settings(BaseSettings):
 settings = Settings()
 
 MANDI_RESOURCE_ID = "9ef84268-d588-465a-a308-a864a43d0070"
-MANDI_API_URL = f"https://api.data.gov.in/resource/{MANDI_RESOURCE_ID}"
+
+# data.gov.in only accepts connections from Indian networks. When the backend is
+# hosted outside India (e.g. Render), set DATA_GOV_API_URL to a relay running in
+# India (see frontend/api/datagov-relay.js) and DATA_GOV_RELAY_TOKEN to its token.
+MANDI_API_URL = (
+    os.getenv("DATA_GOV_API_URL", "").strip()
+    or f"https://api.data.gov.in/resource/{MANDI_RESOURCE_ID}"
+)
+DATA_GOV_RELAY_TOKEN = os.getenv("DATA_GOV_RELAY_TOKEN", "").strip()
+
+
+def mandi_request_headers(extra: Optional[dict] = None) -> dict:
+    """Headers for data.gov.in calls, adding the relay token when configured."""
+    headers = dict(extra or {})
+    if DATA_GOV_RELAY_TOKEN:
+        headers["X-Relay-Token"] = DATA_GOV_RELAY_TOKEN
+    return headers
+
+
+_SECRET_PARAM_RE = re.compile(r"(api[-_]?key=)[^&\s'\"]+", re.IGNORECASE)
+
+
+def redact_secrets(text: Optional[str]) -> Optional[str]:
+    """Hide API keys in error messages before they are logged or shown to users."""
+    if not text:
+        return text
+    text = _SECRET_PARAM_RE.sub(r"\1***", str(text))
+    key = (settings.mandi_api_key or "").strip()
+    if key:
+        text = text.replace(key, "***")
+    return text

@@ -3,7 +3,7 @@
 import logging
 import time
 import requests
-from app.config import MANDI_API_URL, settings
+from app.config import MANDI_API_URL, mandi_request_headers, redact_secrets, settings
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ def fetch_mandi_prices(
             response = requests.get(
                 MANDI_API_URL,
                 params=params,
-                headers={"User-Agent": "FairFarm-Backend/1.0"},
+                headers=mandi_request_headers({"User-Agent": "FairFarm-Backend/1.0"}),
                 timeout=(6, 12),
             )
             if response.status_code == 429:
@@ -88,10 +88,10 @@ def fetch_mandi_prices(
         except requests.ConnectionError:
             logger.warning("data.gov.in mandi API connection failed (attempt %d)", attempt + 1)
         except requests.HTTPError as exc:
-            logger.warning("data.gov.in mandi API HTTP error %s", exc)
+            logger.warning("data.gov.in mandi API HTTP error %s", redact_secrets(str(exc)))
             break
         except Exception as exc:
-            logger.warning("Unexpected error fetching mandi prices: %s", exc)
+            logger.warning("Unexpected error fetching mandi prices: %s", redact_secrets(str(exc)))
             break
         if attempt == 0:
             time.sleep(0.8)

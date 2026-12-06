@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
-from app.config import MANDI_API_URL, settings
+from app.config import MANDI_API_URL, mandi_request_headers, redact_secrets, settings
 
 logger = logging.getLogger(__name__)
 
@@ -534,8 +534,8 @@ def _persist_to_supabase_sync(
     sync_error: Optional[str],
 ) -> None:
     """Best-effort upsert to Supabase Postgres if live credentials are configured."""
-    url = (settings.SUPABASE_URL or "").strip()
-    key = (settings.SUPABASE_SERVICE_ROLE_KEY or "").strip()
+    url = "".join((settings.SUPABASE_URL or "").split()).rstrip("/")
+    key = "".join((settings.SUPABASE_SERVICE_ROLE_KEY or "").split())
     if not url or not key or "your-project" in url or "your-service-role-key" in key:
         return
 
@@ -613,7 +613,7 @@ def _persist_to_supabase_sync(
                 "total_records": len(records),
                 "total_commodities": total_commodities,
                 "total_markets": total_markets,
-                "sync_error": sync_error,
+                "sync_error": redact_secrets(sync_error),
                 "updated_at": now_iso,
             },
             on_conflict="id",
@@ -813,7 +813,7 @@ def sync_enam_data(
             "is_live": False,
         }
 
-    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    headers = mandi_request_headers({"User-Agent": USER_AGENT, "Accept": "application/json"})
     all_raw_records: List[dict] = []
     offset = 0
     api_total = 0
@@ -853,14 +853,14 @@ def sync_enam_data(
                     page_records = data.get("records", [])
                     break
                 except (requests.Timeout, requests.ConnectionError, requests.HTTPError, ValueError) as err:
-                    last_error = str(err)
+                    last_error = redact_secrets(str(err))
                     logger.warning(
                         "eNAM page %d (offset %d, limit %d, attempt %d) failed: %s",
                         page,
                         offset,
                         current_page_size,
                         attempt + 1,
-                        err,
+                        last_error,
                     )
                     # Adaptive fallback: reduce page size if upstream times out or rejects large limit
                     if current_page_size > 500:
@@ -987,7 +987,7 @@ def sync_enam_data(
     except Exception as exc:
         logger.warning("Unexpected eNAM sync error: %s", exc)
         with _STORE_LOCK:
-            _CENTRAL_STORE["sync_error"] = str(exc)
+            _CENTRAL_STORE["sync_error"] = redact_secrets(str(exc))
             has_cached = len(_CENTRAL_STORE["records"]) > 0
             tot_rec = _CENTRAL_STORE["total_records"]
             last_sync = _CENTRAL_STORE["last_sync_time"]
@@ -1147,7 +1147,7 @@ def get_all_enam_records(
         "source": "eNAM",
         "is_live": is_live,
         "is_stale": is_stale,
-        "sync_error": sync_error,
+        "sync_error": redact_secrets(sync_error),
     }
 
 
@@ -1222,7 +1222,7 @@ def query_enam_for_crops_with_meta(
         "last_sync_time": last_sync,
         "is_live": is_live,
         "is_stale": is_stale,
-        "sync_error": sync_error,
+        "sync_error": redact_secrets(sync_error),
         "total_store_records": len(all_records),
     }
 
@@ -1328,5 +1328,5 @@ def get_enam_metadata(
             "source": "eNAM",
             "is_live": is_live,
             "is_stale": is_stale,
-            "sync_error": sync_error,
+            "sync_error": redact_secrets(sync_error),
         }

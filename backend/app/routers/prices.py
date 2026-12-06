@@ -22,14 +22,12 @@ from app.services.enam_central_service import (
 
 logger = logging.getLogger(__name__)
 
-from app.config import settings
+from app.config import MANDI_API_URL, mandi_request_headers, redact_secrets, settings
 
 router = APIRouter()
 
 IST = timezone(timedelta(hours=5, minutes=30))
-AGMARKNET_RESOURCE_URL = (
-    "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
-)
+AGMARKNET_RESOURCE_URL = MANDI_API_URL
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 
 # Simple in-memory TTL caches so live external calls stay fast and resilient
@@ -262,7 +260,7 @@ async def _fetch_live_agmarknet(commodity: Optional[str] = None) -> List[Dict[st
                 "limit": 100,
             }
             async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.get(AGMARKNET_RESOURCE_URL, params=params)
+                resp = await client.get(AGMARKNET_RESOURCE_URL, params=params, headers=mandi_request_headers())
                 resp.raise_for_status()
                 payload = resp.json()
                 records = payload.get("records", [])
@@ -751,7 +749,7 @@ async def get_current_prices(
         "source": "eNAM",
         "is_live": False,
         "is_stale": True,
-        "sync_error": res.get("sync_error")
+        "sync_error": redact_secrets(res.get("sync_error"))
         or "e-NAM market data is temporarily unavailable. Please try refreshing shortly.",
     }
 
