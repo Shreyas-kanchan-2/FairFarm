@@ -63,7 +63,6 @@ export default function App() {
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/auth/callback" element={<AuthCallbackPage />} />
               <Route path="/onboarding" element={<OnboardingPage />} />
-              <Route path="/orders" element={<OrdersPage />} />
               <Route path="/dashboard" element={<DashboardRedirect />} />
 
               {/* Agricultural Market Prices & Predictions */}
@@ -74,6 +73,11 @@ export default function App() {
               <Route path="/price-prediction" element={<Navigate to="/prices/future" replace />} />
 
               {/* Farmer Routes */}
+              {/* Signed-in users of either role */}
+              <Route element={<ProtectedRoute />}>
+                <Route path="/orders" element={<OrdersPage />} />
+              </Route>
+
               <Route element={<ProtectedRoute allowedRoles={['farmer']} />}>
                 <Route path="/farmer/dashboard" element={<FarmerDashboard />} />
                 <Route path="/farmer/listings" element={<MyListingsPage />} />

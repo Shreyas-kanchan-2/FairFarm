@@ -114,17 +114,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const savedToken = localStorage.getItem('fairfarm_token');
     const savedSource = localStorage.getItem(AUTH_SOURCE_KEY);
 
-    if (savedUser) {
+    // Visitors start signed out. Earlier versions signed everyone into the demo farmer
+    // automatically (token "demo-token-patil"); clear that leftover so they see Login instead.
+    const isAutoDemoSession = savedSource !== 'supabase' && savedToken === 'demo-token-patil';
+    if (isAutoDemoSession) {
+      localStorage.removeItem('fairfarm_user');
+      localStorage.removeItem('fairfarm_token');
+      localStorage.removeItem(AUTH_SOURCE_KEY);
+    } else if (savedUser) {
       try {
         setUser(JSON.parse(savedUser));
-        setToken(savedToken || 'demo-token');
+        setToken(savedToken || null);
         setIsRealAccount(savedSource === 'supabase');
       } catch (err) {
         console.error('Failed to parse cached session:', err);
       }
-    } else {
-      // Default to the demo farmer for immediate exploration
-      storeUser({ ...DEMO_FARMER, full_name: 'Rameshwar Patil' }, 'demo-token-patil', false);
     }
 
     if (!isSupabaseConfigured()) {
